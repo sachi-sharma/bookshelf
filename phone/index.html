@@ -16,9 +16,9 @@ h2,h2 label{font-size:32px}h3{font-size:26px;overflow-wrap:anywhere}h4{margin:18
 header{background:var(--wall)}
 #shelf{display:flex;align-items:flex-end;gap:3px;height:206px;overflow-x:auto;padding:0 16px;scrollbar-width:none;border-bottom:12px solid var(--plank)}
 #shelf:before,#shelf:after{content:"";margin:auto}
-#shelf button{flex:none;width:44px;padding:10px 0;border:0;border-radius:3px 3px 0 0;writing-mode:vertical-rl;font:600 14px/44px Figtree,sans-serif;text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;transition:transform .25s}
+#shelf button{flex:none;width:44px;padding:10px 0;border:0;border-radius:3px 3px 0 0;writing-mode:vertical-rl;font:600 14px/44px Figtree,sans-serif;text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 #shelf .unread{outline:2px dashed #fff;outline-offset:-5px}
-#shelf .up{transform:translateY(-16px)}
+#shelf .up{margin-bottom:16px}
 main{max-width:680px;margin:auto;padding:24px 16px 64px}
 textarea{width:100%;margin-top:12px;padding:14px;font:inherit;color:inherit;background:var(--bg);border:2px solid var(--line);border-radius:8px;resize:vertical}
 button.b,summary{min-height:44px;font:600 16px Figtree,sans-serif;color:var(--ink);cursor:pointer}
@@ -120,12 +120,20 @@ const save = async (task, where) => {
   try { await task(); return true; } catch (e) { where.textContent = e?.code === 'quota_exceeded' ? "Your shelf is full, so that wasn't saved." : "That didn't save. Check your connection and try again."; return false; }
 };
 
+let drawn = '';
 function drawShelf() {
   const shelf = $('shelf'), x = shelf.scrollLeft, picked = [state.result?.use_now, state.result?.read_next].filter(Boolean).map(p => p.book_id);
   const focused = document.activeElement?.dataset?.id;
   if (only && !books.some(b => cats[b.id] === only)) only = '';
   const visible = books.filter(b => !only || cats[b.id] === only);
   drawCats();
+  // Redraw the spines only when the books change: rebuilding them on every save can leave the shelf blank for a moment
+  const key = JSON.stringify([only, visible.map(b => [b.id, b.title, b.author, b.rating, b.unread])]);
+  if (key === drawn) {
+    for (const s of shelf.children) s.classList.toggle('up', picked.includes(s.dataset.id));
+    return;
+  }
+  drawn = key;
   shelf.replaceChildren(...visible.map(b => {
     const h = hash(b.id), [bg, ink] = COLORS[h % COLORS.length];
     const s = el('button', {type: 'button', textContent: b.title, title: b.title, className: (b.unread ? 'unread ' : '') + (picked.includes(b.id) ? 'up' : ''), onclick: () => openBook(b.id)});
