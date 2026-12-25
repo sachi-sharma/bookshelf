@@ -25,7 +25,7 @@ The app answers through your own Claude Code sign-in. To use a Claude API key in
 
 ## Phone version
 
-`phone/index.html` is the same guide as a single page that runs as a private Claude artifact, using the viewer's own Claude account and the artifact's database. It needs the `sample` and `db` capabilities, with `db` limited to the owner. Its instructions to Claude are a copy of those in `guide_service.py`, so change both together.
+`phone/index.html` is the same guide as a single page that runs as a private Claude artifact, using the viewer's own Claude account and the artifact's database. It needs the `sample`, `db` (limited to the owner) and `ui` (`claims: "all"`, which hides the viewer's own buttons) capabilities. Its instructions to Claude are a copy of those in `guide_service.py`, so change both together.
 
 ## Privacy
 
