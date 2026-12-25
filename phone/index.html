@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Smart Bookshelf</title>
-<meta name="claude:search" content="A personal bookshelf app that gives advice from the reader's own books. Describe a situation and it suggests one idea to use from a book already read, plus an unread book worth starting. Shows a red shelf of coloured, scrollable book spines above a question box. Also a reading list, book recommender or book coach.">
+<meta name="claude:search" content="A personal bookshelf app that gives advice from the reader's own books. Describe a situation and it suggests one idea to use from a book already read, plus an unread book worth starting, or a new book when nothing fits. Asks later how an idea went. Shows a red shelf of coloured, scrollable book spines above a question box. Also a reading list, book recommender or book coach.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;600&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#1d1114);--ink:light-dark(#2a1519,#fbeee8);--soft:light-dark(#6d5357,#c9adae);--wall:light-dark(#c4432b,#7d2618);--plank:light-dark(#8f2b19,#4f170e);--line:light-dark(#d9c5c2,#52363a);--btn:light-dark(#2a1519,#f7d774);--btnink:light-dark(#fff,#2a1519);--note:light-dark(#fbe3da,#3b2023)}
@@ -30,8 +30,8 @@ button:disabled{opacity:.5;cursor:default}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
 small,.soft{color:var(--soft);font-size:15px}
 article{margin-top:28px;padding-top:22px;border-top:2px solid var(--line)}
-.note,#panel{background:var(--note);padding:16px;border-radius:8px;margin-top:20px}
-#panel{margin:0 0 24px}
+.note,#panel,#follow{background:var(--note);padding:16px;border-radius:8px;margin-top:20px}
+#panel,#follow{margin:0 0 24px}.done{padding:9px 0;border-bottom:1px solid var(--line)}a{color:inherit}
 summary{padding:10px 0}#mine{margin-top:40px}#mine>summary{color:var(--soft)}
 #cats{display:flex;gap:8px;overflow-x:auto;padding:12px 16px 0;scrollbar-width:none}
 #cats button{flex:none;min-height:44px;padding:0 14px;border:0;border-radius:22px;background:var(--note);color:var(--ink);font:600 15px Figtree,sans-serif;cursor:pointer}
@@ -47,6 +47,7 @@ ul{list-style:none;margin:0;padding:0}li button{width:100%;min-height:44px;paddi
 <section id="panel" hidden aria-live="polite"></section>
 <p id="status" role="status">Opening your shelf…</p>
 <button class="b" type="button" id="retry" hidden>Try again</button>
+<section id="follow" hidden aria-label="Follow-up"></section>
 <details id="daily" hidden></details>
 <section id="ask" hidden>
 <h2><label for="situation">What's going on?</label></h2>
@@ -57,6 +58,7 @@ ul{list-style:none;margin:0;padding:0}li button{width:100%;min-height:44px;paddi
 <div id="answer" aria-live="polite"></div>
 <details id="mine" hidden><summary id="count">Your books</summary>
 <details id="all"><summary>See the list</summary><ul id="books"></ul></details>
+<details id="tried" hidden><summary>Ideas you've tried</summary><ul id="triedlist"></ul></details>
 <details id="add"><summary>Add books</summary>
 <label for="list">One book per line: title, author. Add ★4 for a rating, or "unread" if you haven't read it yet.</label>
 <textarea id="list" rows="5" placeholder="Middlemarch, George Eliot unread"></textarea>
@@ -67,17 +69,19 @@ ul{list-style:none;margin:0;padding:0}li button{width:100%;min-height:44px;paddi
 {
 const PROMPT = `You help one reader use the books on their own shelf. They describe a situation, and you point them to the idea from their books that would help most.
 
-Fill two slots, each only if there is a real fit:
+Fill these slots, each only if there is a real fit:
 - use_now: an idea from a book in "already_read" that they can apply to this situation.
 - read_next: a book in "not_read_yet" worth reading for this situation.
+- new_book: only when use_now and read_next are both null, one book the reader does not own that would help with this situation.
 
 Choosing:
 - Pick the best fit for the situation, not the highest rated book. Novels and memoirs count: for grief, change or loneliness, how a character lived through something can help more than a technique.
-- Leave a slot null rather than force a weak match. If both are null, use message to say plainly that nothing on the shelf fits.
+- Leave use_now and read_next null rather than force a weak match.
+- For new_book, choose a real, published, well-known book whose title, author and content you are sure of. Never choose one listed in "owned_or_suggested". Leave it null when a book is not a sensible answer, such as an urgent repair or a quick factual question, and then use message to say plainly that nothing on the shelf fits.
 - Use only ideas you are sure are in that specific book. An idea from the same author's other books does not count. If you are unsure, choose another book.
 - "past_feedback" shows which ideas this reader said helped or did not. Do not repeat an idea that did not help.
 
-Writing each pick, in plain, warm, direct language:
+Writing use_now and read_next, in plain, warm, direct language:
 - concept: the idea's name, up to 8 words. Name the idea only, with no details of the reader's situation.
 - why_it_fits: one or two sentences linking the idea to what they described.
 - try_this: one concrete thing to do or say soon, in at most three sentences.
@@ -86,9 +90,16 @@ Writing each pick, in plain, warm, direct language:
 - Never mention a chapter number, chapter title or page in the text fields, and never present words as a quotation from the book. The app shows the chapter itself.
 - Do not claim to know anything about the reader beyond what they wrote.
 
-If the situation suggests someone may be in danger, being abused, or thinking about harming themselves, leave both slots null and use message to say so with care and encourage them to contact local emergency services, a crisis line or someone they trust now. For serious medical, legal or financial decisions, you may still offer an idea, and use message to say a professional should be involved. Otherwise message is null.
+Writing new_book, in the same language. Tell them about the book, not a single idea or quotation from it:
+- title and author: exactly as published.
+- about: two or three sentences on what the book covers and its approach.
+- why_it_fits: one or two sentences linking the book to what they described.
+- how_to_start: one small thing to do now, before they have the book, in one or two sentences.
+- may_not_fit: one sentence on who or what this book is not right for.
 
-Reply with only one JSON object: {"use_now": pick or null, "read_next": pick or null, "message": string or null}, where a pick is {"book_id": string, "concept": string, "why_it_fits": string, "try_this": string, "may_not_fit": string, "chapter_id": string or null}.`;
+If the situation suggests someone may be in danger, being abused, or thinking about harming themselves, leave every slot null and use message to say so with care and encourage them to contact local emergency services, a crisis line or someone they trust now. For serious medical, legal or financial decisions, you may still offer an idea, and use message to say a professional should be involved. Otherwise message is null.
+
+Reply with only one JSON object: {"use_now": pick or null, "read_next": pick or null, "new_book": book or null, "message": string or null}, where a book is {"title": string, "author": string, "about": string, "why_it_fits": string, "how_to_start": string, "may_not_fit": string} and a pick is {"book_id": string, "concept": string, "why_it_fits": string, "try_this": string, "may_not_fit": string, "chapter_id": string or null}.`;
 const COLORS = [['#f7d774','#2a1519'],['#f3b9c4','#2a1519'],['#2c5fa6','#fff'],['#fff3e6','#2a1519'],['#2a1519','#fff'],['#9fd3e0','#2a1519'],['#6a3b7a','#fff']];
 const CATEGORIES = ['Work', 'Relationships', 'Money', 'Big life questions', 'How the world works', 'Pure fun'];
 const ERRORS = {
@@ -103,7 +114,7 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const button = (text, onclick, more) => el('button', {type: 'button', className: 'b', textContent: text, onclick, ...more});
 const hash = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 const slug = s => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'book-' + hash(s);
-let db, sample, cats = {}, catsReady = false, ideas = [], skip = 0, shown = '', only = '', books = [], feedback = [], state = {situation: '', list: '', result: null, asked: '', seen: []}, ctl, loaded = false;
+let db, sample, cats = {}, catsReady = false, ideas = [], skip = 0, shown = '', only = '', books = [], feedback = [], state = {situation: '', list: '', result: null, asked: '', seen: [], suggested: []}, ctl, loaded = false;
 
 const save = async (task, where) => {
   try { await task(); return true; } catch (e) { where.textContent = e?.code === 'quota_exceeded' ? "Your shelf is full, so that wasn't saved." : "That didn't save. Check your connection and try again."; return false; }
@@ -222,15 +233,17 @@ function parseBook(line) {
 
 const isPick = (p, unread) => p && ['concept', 'why_it_fits', 'try_this', 'may_not_fit'].every(k => typeof p[k] === 'string') && books.some(b => b.id === p.book_id && !!b.unread === unread);
 
-async function ask(situation, seen) {
+const isNew = (b, suggested) => b && ['title', 'author', 'about', 'why_it_fits', 'how_to_start', 'may_not_fit'].every(k => typeof b[k] === 'string' && b[k].trim()) && ![...books.map(x => x.id), ...suggested.map(slug)].includes(slug(b.title));
+
+async function ask(situation, seen, suggested = []) {
   if (ctl || !situation) return;
   if (!sample) { drawAnswer("This page can't ask Claude here. Open it in the Claude app or on claude.ai."); return; }
   const open = books.filter(b => !seen.includes(b.id));
-  Object.assign(state, {asked: situation, seen, result: null}); drawShelf();
-  if (!open.length) { drawAnswer("That's every book on your shelf."); return; }
+  Object.assign(state, {asked: situation, seen, suggested, result: null}); drawShelf();
   const describe = b => ({book_id: b.id, title: b.title, author: b.author, ...(b.rating && {reader_rating: b.rating}), ...(b.chapters?.length && {chapters: b.chapters.map(c => ({chapter_id: c.n, title: c.title}))})});
   const shelf = {already_read: open.filter(b => !b.unread).map(describe), not_read_yet: open.filter(b => b.unread).map(describe),
-    past_feedback: feedback.filter(f => open.some(b => b.id === f.book_id)).map(({book_id, concept, helped}) => ({book_id, concept, helped}))};
+    past_feedback: feedback.filter(f => typeof f.helped === 'boolean' && open.some(b => b.id === f.book_id)).map(({book_id, concept, helped, note}) => ({book_id, concept, helped, ...(note && {what_happened: note})})),
+    owned_or_suggested: [...books.map(b => b.title), ...suggested]};
   ctl = new AbortController(); $('go').disabled = true; $('stop').hidden = false;
   drawAnswer('Looking through your shelf. This can take up to a minute.');
   try {
@@ -238,7 +251,8 @@ async function ask(situation, seen) {
     const r = await sample.json(`${PROMPT}\n\nThe reader's shelf:\n${JSON.stringify(shelf)}\n\nTheir situation:\n${situation}`, {modelTier: 'complex', cache: false, signal: ctl.signal});
     const fresh = p => p && !seen.includes(p.book_id);
     const now = fresh(r?.use_now) && isPick(r.use_now, false) ? r.use_now : null, next = fresh(r?.read_next) && isPick(r.read_next, true) ? r.read_next : null;
-    state.result = {use_now: now, read_next: next, message: typeof r?.message === 'string' ? r.message : now || next ? null : 'Nothing on your shelf fits this one well.'};
+    const extra = !now && !next && isNew(r?.new_book, suggested) ? r.new_book : null;
+    state.result = {use_now: now, read_next: next, new_book: extra, message: typeof r?.message === 'string' ? r.message : now || next || extra ? null : 'Nothing on your shelf fits this one well.'};
     only = ''; drawAnswer(); drawShelf();
     if (now || next) showSpine((now || next).book_id);
   } catch (e) {
@@ -252,29 +266,92 @@ function drawAnswer(text) {
   const picks = [r.use_now, r.read_next].filter(Boolean);
   box.replaceChildren(...[
     r.message && el('p', {className: 'note', textContent: r.message}),
-    r.use_now && drawPick(r.use_now, 'Use this now', 'Did it help?'),
-    r.read_next && drawPick(r.read_next, 'Read this next', 'Good suggestion?'),
-    picks.length && el('div', {className: 'row', style: 'margin-top:24px'}, button('Try different books', () => ask(state.asked, [...state.seen, ...picks.map(p => p.book_id)]))),
+    r.use_now && drawPick(r.use_now, 'Use this now', true),
+    r.read_next && drawPick(r.read_next, 'Read this next', false),
+    r.new_book && drawNew(r.new_book),
+    (picks.length || r.new_book) && el('div', {className: 'row', style: 'margin-top:24px'}, button(r.new_book ? 'Suggest another book' : 'Try different books', () => ask(state.asked, [...state.seen, ...picks.map(p => p.book_id)], [...state.suggested, ...(r.new_book ? [r.new_book.title] : [])]))),
   ].filter(Boolean));
 }
-function drawPick(p, label, question) {
+const DAY = 864e5;
+function drawPick(p, label, toTry) {
   const b = books.find(x => x.id === p.book_id) || {}, c = (b.chapters || []).find(x => x.n === String(p.chapter_id));
   const id = p.book_id + '-' + hash(p.concept), old = feedback.find(f => f.id === id), status = el('small');
   status.setAttribute('role', 'status');
-  const buttons = [true, false].map(helped => button(helped ? 'Yes' : 'No', async () => {
+  // Only the idea's name is saved: the other fields can repeat the reader's situation
+  const base = {book_id: p.book_id, concept: p.concept.slice(0, 200)};
+  const options = toTry
+    ? [["I'll try this", () => ({...base, trying: true, due: Date.now() + 3 * DAY, at: Date.now()}), "Saved. I'll ask how it went in 3 days.", old?.trying],
+       ['Not for me', () => ({...base, helped: false, at: Date.now()}), 'Saved', old?.helped === false]]
+    : [['Good suggestion', () => ({...base, helped: true, at: Date.now()}), 'Saved', old?.helped === true],
+       ['Not for me', () => ({...base, helped: false, at: Date.now()}), 'Saved', old?.helped === false]];
+  const buttons = options.map(([text, data, done], n) => button(text, async () => {
     buttons.forEach(x => x.disabled = true);
-    if (await save(() => db.doc('feedback/' + id).set({book_id: p.book_id, concept: p.concept.slice(0, 200), helped, at: Date.now()}), status)) {
-      status.textContent = 'Saved'; buttons.forEach((x, i) => x.setAttribute('aria-pressed', helped === !i));
+    if (await save(() => db.doc('feedback/' + id).set(data()), status)) {
+      status.textContent = done; buttons.forEach((x, i) => x.setAttribute('aria-pressed', i === n));
     }
     buttons.forEach(x => x.disabled = false);
   }));
-  buttons.forEach((x, i) => x.setAttribute('aria-pressed', old ? old.helped === !i : false));
+  buttons.forEach((x, i) => x.setAttribute('aria-pressed', !!options[i][3]));
   return el('article', {}, el('small', {textContent: label}), el('h3', {textContent: p.concept}),
     el('p', {}, el('cite', {textContent: b.title || ''}), b.author ? ', ' + b.author : ''),
     el('small', {textContent: c ? `Chapter ${c.n}: ${c.title}` : "Chapter not confirmed. This comes from Claude's general knowledge of the book."}),
     el('p', {textContent: p.why_it_fits}), el('h4', {textContent: 'Try this'}), el('p', {textContent: p.try_this}),
     el('h4', {textContent: 'Where it may not fit'}), el('p', {textContent: p.may_not_fit}),
-    el('div', {className: 'row'}, el('span', {textContent: question}), ...buttons, status));
+    el('div', {className: 'row'}, ...buttons, status));
+}
+function drawNew(n) {
+  const id = slug(n.title), status = el('small'), have = books.some(b => b.id === id);
+  status.setAttribute('role', 'status');
+  const add = button(have ? 'On your shelf' : 'Add to my shelf', async () => {
+    add.disabled = true;
+    const order = Math.max(0, ...books.map(b => b.order || 0)) + 1;
+    if (await save(() => db.doc('books/' + id).set({title: n.title.slice(0, 300), author: n.author.slice(0, 200), rating: null, unread: true, chapters: [], order}), status)) {
+      add.textContent = 'On your shelf'; status.textContent = 'Added as unread'; sortNew([id]);
+    } else add.disabled = false;
+  }, {disabled: have});
+  return el('article', {}, el('small', {textContent: "Nothing on your shelf fits, so here's a new book"}), el('h3', {textContent: n.title}),
+    el('p', {textContent: n.author}),
+    el('h4', {textContent: "What it's about"}), el('p', {textContent: n.about}), el('h4', {textContent: 'Why it fits'}), el('p', {textContent: n.why_it_fits}),
+    el('h4', {textContent: 'Start now'}), el('p', {textContent: n.how_to_start}), el('h4', {textContent: 'Where it may not fit'}), el('p', {textContent: n.may_not_fit}),
+    el('p', {}, el('small', {}, "From Claude's general knowledge. ", el('a', {href: 'https://www.goodreads.com/search?q=' + encodeURIComponent(n.title + ' ' + n.author), target: '_blank', rel: 'noopener', textContent: 'Look it up on Goodreads'}))),
+    el('div', {className: 'row'}, add, status));
+}
+
+// Follow-ups: ask how an idea went a few days after "I'll try this"
+let asking = '';
+function drawFollow(early) {
+  const box = $('follow');
+  if (asking && !early) return;                       // don't redraw a question that is being answered
+  const f = early || feedback.filter(x => x.trying && x.due <= Date.now()).sort((a, b) => a.due - b.due).find(x => books.some(b => b.id === x.book_id));
+  box.hidden = !f;
+  if (!f) return;
+  asking = f.id;
+  const b = books.find(x => x.id === f.book_id), status = el('p', {className: 'soft'}), ref = db.doc('feedback/' + f.id), base = {book_id: f.book_id, concept: f.concept};
+  status.setAttribute('role', 'status');
+  const close = () => { asking = ''; box.hidden = true; drawFollow(); };
+  const head = [el('small', {textContent: 'You planned to try'}), el('h3', {textContent: f.concept}), el('p', {}, el('cite', {textContent: b.title}), ', ' + b.author)];
+  const answer = helped => async () => {
+    const data = {...base, tried: true, helped, at: Date.now()};
+    if (!await save(() => ref.set(data), status)) return;
+    const note = el('textarea', {id: 'note', rows: 3, maxLength: 1000});
+    box.replaceChildren(...head, el('label', {htmlFor: 'note', textContent: 'What happened? Optional. This note is saved and helps choose your next ideas.'}), note,
+      el('div', {className: 'row'}, button('Save note', async () => { if (!note.value.trim() || await save(() => ref.set({...data, note: note.value.trim()}), status)) close(); }), button('Skip', close)), status);
+    note.focus();
+  };
+  box.replaceChildren(...head, el('h4', {textContent: 'How did it go?'}), el('div', {className: 'row'},
+    button('It helped', answer(true)), button("It didn't help", answer(false)),
+    button('Not yet', async () => { if (await save(() => ref.set({...base, trying: true, due: Date.now() + 3 * DAY, at: f.at || Date.now()}), status)) close(); }),
+    button('Drop it', async () => { if (await save(() => ref.delete(), status)) close(); })), status);
+}
+function drawTried() {
+  const rows = feedback.filter(f => (f.trying || f.tried) && books.some(b => b.id === f.book_id)).sort((a, b) => !!b.trying - !!a.trying || b.at - a.at);
+  $('tried').hidden = !rows.length;
+  $('triedlist').replaceChildren(...rows.map(f => {
+    const b = books.find(x => x.id === f.book_id), info = el('small', {textContent: b.title + ' · ' + (f.trying ? 'Trying it. Tap to say how it went' : f.helped ? 'It helped' : "It didn't help")});
+    return el('li', {}, f.trying
+      ? el('button', {type: 'button', onclick: () => { drawFollow(f); $('follow').scrollIntoView({block: 'nearest'}); }}, f.concept, info)
+      : el('div', {className: 'done'}, f.concept, info, f.note ? el('small', {textContent: f.note}) : null));
+  }));
 }
 
 $('go').onclick = () => ask($('situation').value.trim(), []);
@@ -304,7 +381,7 @@ function showBooks(snap) {
   // An empty copy the server hasn't confirmed doesn't mean the shelf is empty
   if (snap.empty && snap.metadata.fromCache) return;
   books = snap.docs.map(d => ({...d.data(), id: d.id})).filter(b => typeof b.title === 'string').sort((a, b) => (a.order || 0) - (b.order || 0));
-  drawShelf(); drawDaily(); $('mine').hidden = false; $('ask').hidden = !books.length;
+  drawShelf(); drawDaily(); drawFollow(); drawTried(); $('mine').hidden = false; $('ask').hidden = !books.length;
   if (!books.length) $('mine').open = $('add').open = true;
   clearTimeout(timer); $('retry').hidden = true;
   $('status').hidden = !!books.length; $('status').textContent = 'Your shelf is empty. Add some books to start.';
@@ -325,7 +402,7 @@ async function connect() {
       cats = get('categories') || cats; ideas = get('ideas')?.items || ideas;
       drawShelf(); drawDaily();
     }, () => {}),
-    db.collection('feedback').onSnapshot(snap => { feedback = snap.docs.map(d => ({...d.data(), id: d.id})); }, () => {}),
+    db.collection('feedback').onSnapshot(snap => { feedback = snap.docs.map(d => ({...d.data(), id: d.id})); drawFollow(); drawTried(); }, () => {}),
   ];
 }
 $('retry').onclick = connect;
