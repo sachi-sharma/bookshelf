@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smart Bookshelf</title>
+<meta name="claude:search" content="A personal bookshelf app that gives advice from the reader's own books. Describe a situation and it suggests one idea to use from a book already read, plus an unread book worth starting. Shows a red shelf of coloured, scrollable book spines above a question box. Also a reading list, book recommender or book coach.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1d1114);--ink:light-dark(#2a1519,#fbeee8);--soft:light-dark(#6d5357,#c9adae);--wall:light-dark(#c4432b,#7d2618);--plank:light-dark(#8f2b19,#4f170e);--line:light-dark(#d9c5c2,#52363a);--btn:light-dark(#2a1519,#f7d774);--btnink:light-dark(#fff,#2a1519);--note:light-dark(#fbe3da,#3b2023)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Young Serif",Georgia,serif;font-weight:400;line-height:1.1;margin:0}
+h1{font-size:19px;color:#fff;padding:16px 16px 0}
+h2,h2 label{font-size:32px}h3{font-size:26px;overflow-wrap:anywhere}h4{margin:18px 0 2px;font-size:17px}p{margin:6px 0}
+header{background:var(--wall)}
+#shelf{display:flex;align-items:flex-end;gap:3px;height:206px;overflow-x:auto;padding:0 16px;scrollbar-width:none;border-bottom:12px solid var(--plank)}
+#shelf:before,#shelf:after{content:"";margin:auto}
+#shelf button{flex:none;width:44px;padding:10px 0;border:0;border-radius:3px 3px 0 0;writing-mode:vertical-rl;font:600 14px/44px Figtree,sans-serif;text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;transition:transform .25s}
+#shelf .unread{outline:2px dashed #fff;outline-offset:-5px}
+#shelf .up{transform:translateY(-16px)}
+main{max-width:680px;margin:auto;padding:24px 16px 64px}
+textarea{width:100%;margin-top:12px;padding:14px;font:inherit;color:inherit;background:var(--bg);border:2px solid var(--line);border-radius:8px;resize:vertical}
+button.b,summary{min-height:44px;font:600 16px Figtree,sans-serif;color:var(--ink);cursor:pointer}
+button.b{padding:10px 18px;border:2px solid var(--line);border-radius:8px;background:none}
+button.main{background:var(--btn);border-color:var(--btn);color:var(--btnink)}
+button.b[aria-pressed=true]{background:var(--btn);border-color:var(--btn);color:var(--btnink)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid #2f6fd0!important;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+small,.soft{color:var(--soft);font-size:15px}
+article{margin-top:28px;padding-top:22px;border-top:2px solid var(--line)}
+.note,#panel{background:var(--note);padding:16px;border-radius:8px;margin-top:20px}
+#panel{margin:0 0 24px}
+summary{padding:10px 0}details{margin-top:32px;border-top:2px solid var(--line)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<header><h1>Smart Bookshelf</h1><div id="shelf" role="group" aria-label="Your books"></div></header>
+<main>
+<section id="panel" hidden aria-live="polite"></section>
+<p id="status" role="status">Opening your shelf…</p>
+<form id="ask" hidden>
+<h2><label for="situation">What's going on?</label></h2>
+<textarea id="situation" rows="4" maxlength="5000" placeholder="I have to give a colleague hard feedback tomorrow"></textarea>
+<div class="row"><button class="b main" id="go">Find an idea</button><button class="b" type="button" id="stop" hidden>Stop</button></div>
+<p class="soft">Sent to Claude to answer. This page doesn't save what you write.</p>
+</form>
+<div id="answer" aria-live="polite"></div>
+<details id="add" hidden><summary>Add books</summary>
+<form id="addform"><label for="list">One book per line: title, author. Add ★4 for a rating, or "unread" if you haven't read it yet.</label>
+<textarea id="list" rows="5" placeholder="Middlemarch, George Eliot unread"></textarea>
+<div class="row"><button class="b">Add these books</button></div><p id="added" role="status"></p></form></details>
+</main>
+<script>
+{
+const PROMPT = `You help one reader use the books on their own shelf. They describe a situation, and you point them to the idea from their books that would help most.
+
+Fill two slots, each only if there is a real fit:
+- use_now: an idea from a book in "already_read" that they can apply to this situation.
+- read_next: a book in "not_read_yet" worth reading for this situation.
+
+Choosing:
+- Pick the best fit for the situation, not the highest rated book. Novels and memoirs count: for grief, change or loneliness, how a character lived through something can help more than a technique.
+- Leave a slot null rather than force a weak match. If both are null, use message to say plainly that nothing on the shelf fits.
+- Use only ideas you are sure are in that specific book. An idea from the same author's other books does not count. If you are unsure, choose another book.
+- "past_feedback" shows which ideas this reader said helped or did not. Do not repeat an idea that did not help.
+
+Writing each pick, in plain, warm, direct language:
+- concept: the idea's name, up to 8 words. Name the idea only, with no details of the reader's situation.
+- why_it_fits: one or two sentences linking the idea to what they described.
+- try_this: one concrete thing to do or say soon, in at most three sentences.
+- may_not_fit: one sentence on when this advice could fail or backfire here.
+- chapter_id: the ID of the listed chapter that covers the idea. Use null if the book lists no chapters or you are not sure which one it is.
+- Never mention a chapter number, chapter title or page in the text fields, and never present words as a quotation from the book. The app shows the chapter itself.
+- Do not claim to know anything about the reader beyond what they wrote.
+
+If the situation suggests someone may be in danger, being abused, or thinking about harming themselves, leave both slots null and use message to say so with care and encourage them to contact local emergency services, a crisis line or someone they trust now. For serious medical, legal or financial decisions, you may still offer an idea, and use message to say a professional should be involved. Otherwise message is null.
+
+Reply with only one JSON object: {"use_now": pick or null, "read_next": pick or null, "message": string or null}, where a pick is {"book_id": string, "concept": string, "why_it_fits": string, "try_this": string, "may_not_fit": string, "chapter_id": string or null}.`;
+const COLORS = [['#f7d774','#2a1519'],['#f3b9c4','#2a1519'],['#2c5fa6','#fff'],['#fff3e6','#2a1519'],['#2a1519','#fff'],['#9fd3e0','#2a1519'],['#6a3b7a','#fff']];
+const ERRORS = {
+  not_granted: "This page needs your permission to ask Claude. Reload it and choose Allow.",
+  sampling_disabled: "Claude isn't available on this account right now.",
+  session_expired: "Please sign in to Claude again.",
+  refused: "Claude declined this one. Try describing it differently.",
+  invalid_json: "The answer came back garbled. Please try again.",
+};
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
+const button = (text, onclick, more) => el('button', {type: 'button', className: 'b', textContent: text, onclick, ...more});
+const hash = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+const slug = s => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'book-' + hash(s);
+let db, sample, books = [], feedback = [], state = {situation: '', list: '', result: null, asked: '', seen: []}, ctl, loaded = false;
+
+const save = async (task, where) => {
+  try { await task(); return true; } catch (e) { where.textContent = e?.code === 'quota_exceeded' ? "Your shelf is full, so that wasn't saved." : "That didn't save. Check your connection and try again."; return false; }
+};
+
+function drawShelf() {
+  const shelf = $('shelf'), x = shelf.scrollLeft, picked = [state.result?.use_now, state.result?.read_next].filter(Boolean).map(p => p.book_id);
+  const focused = document.activeElement?.dataset?.id;
+  shelf.replaceChildren(...books.map(b => {
+    const h = hash(b.id), [bg, ink] = COLORS[h % COLORS.length];
+    const s = el('button', {type: 'button', textContent: b.title, title: b.title, className: (b.unread ? 'unread ' : '') + (picked.includes(b.id) ? 'up' : ''), onclick: () => openBook(b.id)});
+    s.dataset.id = b.id; s.setAttribute('aria-label', b.title + (b.unread ? ', unread' : ''));
+    s.style.cssText = `background:${bg};color:${ink};height:${142 + h % 5 * 9}px`;
+    return s;
+  }));
+  shelf.scrollLeft = x;
+  if (focused) shelf.querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus({preventScroll: true});
+}
+function showSpine(id) {
+  const s = $('shelf').querySelector(`[data-id="${CSS.escape(id)}"]`);
+  if (s) $('shelf').scrollLeft += s.getBoundingClientRect().left - innerWidth / 2 + 22;
+}
+
+function openBook(id) {
+  const b = books.find(x => x.id === id), panel = $('panel'), ref = db.doc('books/' + id);
+  if (!b) { panel.hidden = true; return; }
+  const status = el('p', {className: 'soft'}); status.setAttribute('role', 'status');
+  const chapters = el('textarea', {id: 'chapters', rows: 5, value: (b.chapters || []).map(c => `${c.n}. ${c.title}`).join('\n')});
+  const change = async (data, done) => { if (await save(() => ref.update(data), status)) { Object.assign(b, data); drawShelf(); openBook(id); $('panel').querySelector('[role=status]').textContent = done; } };
+  let sure = false;
+  const remove = button('Remove', async () => {
+    if (!sure) { sure = true; remove.textContent = 'Tap again to remove'; return; }
+    if (await save(() => ref.delete(), status)) panel.hidden = true;
+  });
+  panel.replaceChildren(
+    el('h3', {textContent: b.title}),
+    el('p', {textContent: [b.author, b.rating && '★' + b.rating, b.unread ? 'Unread' : 'Read'].filter(Boolean).join(' · ')}),
+    el('div', {className: 'row'}, button(b.unread ? 'Mark as read' : 'Mark as unread', () => change({unread: !b.unread}, 'Saved')), remove, button('Close', () => { panel.hidden = true; })),
+    el('details', {}, el('summary', {textContent: b.chapters?.length ? `Chapters (${b.chapters.length} listed)` : 'Add chapters'}),
+      el('label', {htmlFor: 'chapters', textContent: 'Paste the contents page, one chapter per line, like "3. Title". Answers only name chapters listed here.'}), chapters,
+      el('div', {className: 'row'}, button('Save chapters', () => change({chapters: parseChapters(chapters.value)}, 'Chapters saved')))),
+    status);
+  panel.hidden = false;
+  panel.scrollIntoView({block: 'nearest'});
+}
+const parseChapters = text => text.split('\n').map(l => l.trim()).filter(Boolean).slice(0, 200).map((l, i) => {
+  const m = l.match(/^(?:chapter\s+)?(\d+)\s*[.:)\-–]?\s+(.+)$/i);
+  return {n: m ? m[1] : String(i + 1), title: (m ? m[2] : l).replace(/[\s.]+\d+$/, '').slice(0, 200)};
+});
+
+function parseBook(line) {
+  let s = line.trim().replace(/^(\d+[.)]|[-*•])\s+/, '');
+  const rating = +(s.match(/★\s*([1-5])/)?.[1] || 0) || null;
+  s = s.replace(/★\s*[1-5]?/g, '').trim();
+  const unread = /[\s,(-]unread\)?$/i.test(s);
+  if (unread) s = s.replace(/[\s,(-]+unread\)?$/i, '');
+  const i = s.lastIndexOf(','), by = s.lastIndexOf(' by ');
+  const cut = i > 0 ? [s.slice(0, i), s.slice(i + 1)] : by > 0 ? [s.slice(0, by), s.slice(by + 4)] : null;
+  const [title, author] = cut ? cut.map(x => x.trim()) : [];
+  return title && author ? {title: title.slice(0, 300), author: author.slice(0, 200), rating, unread, chapters: []} : null;
+}
+
+const isPick = (p, unread) => p && ['concept', 'why_it_fits', 'try_this', 'may_not_fit'].every(k => typeof p[k] === 'string') && books.some(b => b.id === p.book_id && !!b.unread === unread);
+
+async function ask(situation, seen) {
+  if (ctl || !situation) return;
+  if (!sample) { drawAnswer("This page can't ask Claude here. Open it in the Claude app or on claude.ai."); return; }
+  const open = books.filter(b => !seen.includes(b.id));
+  Object.assign(state, {asked: situation, seen, result: null}); drawShelf();
+  if (!open.length) { drawAnswer("That's every book on your shelf."); return; }
+  const describe = b => ({book_id: b.id, title: b.title, author: b.author, ...(b.rating && {reader_rating: b.rating}), ...(b.chapters?.length && {chapters: b.chapters.map(c => ({chapter_id: c.n, title: c.title}))})});
+  const shelf = {already_read: open.filter(b => !b.unread).map(describe), not_read_yet: open.filter(b => b.unread).map(describe),
+    past_feedback: feedback.filter(f => open.some(b => b.id === f.book_id)).map(({book_id, concept, helped}) => ({book_id, concept, helped}))};
+  ctl = new AbortController(); $('go').disabled = true; $('stop').hidden = false;
+  drawAnswer('Looking through your shelf. This can take up to a minute.');
+  try {
+    // cache: false, so the browser keeps no copy and "Try different books" really asks again
+    const r = await sample.json(`${PROMPT}\n\nThe reader's shelf:\n${JSON.stringify(shelf)}\n\nTheir situation:\n${situation}`, {modelTier: 'complex', cache: false, signal: ctl.signal});
+    const fresh = p => p && !seen.includes(p.book_id);
+    const now = fresh(r?.use_now) && isPick(r.use_now, false) ? r.use_now : null, next = fresh(r?.read_next) && isPick(r.read_next, true) ? r.read_next : null;
+    state.result = {use_now: now, read_next: next, message: typeof r?.message === 'string' ? r.message : now || next ? null : 'Nothing on your shelf fits this one well.'};
+    drawAnswer(); drawShelf();
+    if (now || next) showSpine((now || next).book_id);
+  } catch (e) {
+    drawAnswer(e?.code === 'cancelled' ? '' : e?.code === 'rate_limited' ? (e.reason === 'usage_limit' ? "You've reached your Claude usage limit. Try again after it resets." : 'Too many questions at once. Try again in a minute.') : ERRORS[e?.code] || "Claude couldn't answer. Please try again.");
+  } finally { ctl = null; $('go').disabled = false; $('stop').hidden = true; }
+}
+
+function drawAnswer(text) {
+  const r = state.result, box = $('answer');
+  if (!r) { box.replaceChildren(...(text ? [el('p', {className: 'note', textContent: text})] : [])); return; }
+  const picks = [r.use_now, r.read_next].filter(Boolean);
+  box.replaceChildren(...[
+    r.message && el('p', {className: 'note', textContent: r.message}),
+    r.use_now && drawPick(r.use_now, 'Use this now', 'Did it help?'),
+    r.read_next && drawPick(r.read_next, 'Read this next', 'Good suggestion?'),
+    picks.length && el('div', {className: 'row', style: 'margin-top:24px'}, button('Try different books', () => ask(state.asked, [...state.seen, ...picks.map(p => p.book_id)]))),
+  ].filter(Boolean));
+}
+function drawPick(p, label, question) {
+  const b = books.find(x => x.id === p.book_id) || {}, c = (b.chapters || []).find(x => x.n === String(p.chapter_id));
+  const id = p.book_id + '-' + hash(p.concept), old = feedback.find(f => f.id === id), status = el('small');
+  status.setAttribute('role', 'status');
+  const buttons = [true, false].map(helped => button(helped ? 'Yes' : 'No', async () => {
+    buttons.forEach(x => x.disabled = true);
+    if (await save(() => db.doc('feedback/' + id).set({book_id: p.book_id, concept: p.concept.slice(0, 200), helped, at: Date.now()}), status)) {
+      status.textContent = 'Saved'; buttons.forEach((x, i) => x.setAttribute('aria-pressed', helped === !i));
+    }
+    buttons.forEach(x => x.disabled = false);
+  }));
+  buttons.forEach((x, i) => x.setAttribute('aria-pressed', old ? old.helped === !i : false));
+  return el('article', {}, el('small', {textContent: label}), el('h3', {textContent: p.concept}),
+    el('p', {}, el('cite', {textContent: b.title || ''}), b.author ? ', ' + b.author : ''),
+    el('small', {textContent: c ? `Chapter ${c.n}: ${c.title}` : "Chapter not confirmed. This comes from Claude's general knowledge of the book."}),
+    el('p', {textContent: p.why_it_fits}), el('h4', {textContent: 'Try this'}), el('p', {textContent: p.try_this}),
+    el('h4', {textContent: 'Where it may not fit'}), el('p', {textContent: p.may_not_fit}),
+    el('div', {className: 'row'}, el('span', {textContent: question}), ...buttons, status));
+}
+
+$('ask').onsubmit = e => { e.preventDefault(); ask($('situation').value.trim(), []); };
+$('stop').onclick = () => ctl?.abort();
+$('addform').onsubmit = async e => {
+  e.preventDefault();
+  const btn = e.submitter || $('addform').querySelector('button'), lines = $('list').value.split('\n').filter(l => l.trim() && !/^\s*(\d{4}|no date)\s*:?\s*$/i.test(l)), left = [];
+  let added = 0, known = 0, order = Math.max(0, ...books.map(b => b.order || 0)), have = new Set(books.map(b => b.id));
+  btn.disabled = true;
+  for (const [i, line] of lines.entries()) {
+    const b = parseBook(line);
+    if (!b) { left.push(line); continue; }
+    const id = slug(b.title);
+    if (have.has(id)) { known++; continue; }
+    $('added').textContent = `Adding ${added + 1}…`;
+    if (!await save(() => db.doc('books/' + id).set({...b, order: ++order}), $('added'))) { $('list').value = [...left, ...lines.slice(i)].join('\n'); btn.disabled = false; return; }
+    have.add(id); added++;
+  }
+  $('list').value = left.join('\n'); btn.disabled = false;
+  $('added').textContent = [`${added} added`, known && `${known} already on your shelf`, left.length && `${left.length} left above: they need a title and an author`].filter(Boolean).join(', ') + '.';
+};
+
+async function start(saved) {
+  if (saved) { Object.assign(state, saved); $('situation').value = state.situation; $('list').value = state.list; }
+  window.claude?.hot?.snapshot(() => ({...state, situation: $('situation').value, list: $('list').value}));
+  const use = n => window.claude?.use ? window.claude.use(n).catch(() => null) : null;
+  use('sample')?.then(s => { sample = s; });
+  db = await use('db');
+  if (!db) { $('status').textContent = 'Your shelf only opens in the Claude app or on claude.ai, while you are signed in.'; return; }
+  const timer = setTimeout(() => { $('status').hidden = false; $('status').textContent = "Your shelf can't be reached yet. Check your connection."; }, 10000);
+  const failed = () => { clearTimeout(timer); $('status').hidden = false; $('status').textContent = "Your shelf couldn't be opened. Close this page and open it again."; };
+  db.collection('books').onSnapshot(snap => {
+    if (!snap.empty || !snap.metadata.fromCache) {
+      books = snap.docs.map(d => ({...d.data(), id: d.id})).filter(b => typeof b.title === 'string').sort((a, b) => (a.order || 0) - (b.order || 0));
+      drawShelf(); $('add').hidden = false; $('ask').hidden = !books.length;
+      if (!books.length) $('add').open = true;
+      $('status').hidden = !!books.length; $('status').textContent = 'Your shelf is empty. Add some books to start.';
+      if (!loaded) { loaded = true; if (state.result) drawAnswer(); }
+    }
+    if (!snap.metadata.fromCache) clearTimeout(timer);
+  }, failed);
+  db.collection('feedback').onSnapshot(snap => { feedback = snap.docs.map(d => ({...d.data(), id: d.id})); }, () => {});
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data);
+}
+</script></body></html>

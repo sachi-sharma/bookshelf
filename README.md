@@ -23,6 +23,10 @@ On Windows, run `start.sh` in WSL.
 
 The app answers through your own Claude Code sign-in. To use a Claude API key instead, set `ANTHROPIC_API_KEY` in `backend/.env`.
 
+## Phone version
+
+`phone/index.html` is the same guide as a single page that runs as a private Claude artifact, using the viewer's own Claude account and the artifact's database. It needs the `sample` and `db` capabilities, with `db` limited to the owner. Its instructions to Claude are a copy of those in `guide_service.py`, so change both together.
+
 ## Privacy
 
 - Your books and feedback stay in `backend/bookshelf.db` on your computer. Git ignores that file.
