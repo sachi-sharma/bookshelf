@@ -3,15 +3,21 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-PYTHON="${PYTHON:-python3}"
-"$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 10))' || { echo "Python 3.10 or newer is needed." >&2; exit 1; }
+# Macs often have an old python3 alongside a newer python3.x, so look for one that works
+new_enough() { "$1" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; }
+if [ ! -x backend/.venv/bin/python ]; then
+  for candidate in ${PYTHON:-python3 python3.14 python3.13 python3.12 python3.11 python3.10}; do
+    if new_enough "$candidate"; then found="$candidate"; break; fi
+  done
+  [ -n "${found:-}" ] || { echo "Python 3.10 or newer is needed: https://www.python.org/downloads/" >&2; exit 1; }
+  "$found" -m venv backend/.venv
+fi
 command -v npm >/dev/null || { echo "Node.js 18 or newer is needed: https://nodejs.org" >&2; exit 1; }
 
 if [ ! -f backend/.env ]; then
   cp backend/env.example backend/.env
 fi
 
-[ -d backend/.venv ] || "$PYTHON" -m venv backend/.venv
 backend/.venv/bin/python -m pip install -q --disable-pip-version-check -r backend/requirements.txt
 
 (cd frontend && npm ci --no-audit --no-fund --loglevel=error && npm run build)
