@@ -32,24 +32,28 @@ small,.soft{color:var(--soft);font-size:15px}
 article{margin-top:28px;padding-top:22px;border-top:2px solid var(--line)}
 .note,#panel{background:var(--note);padding:16px;border-radius:8px;margin-top:20px}
 #panel{margin:0 0 24px}
-summary{padding:10px 0}details{margin-top:32px;border-top:2px solid var(--line)}
+summary{padding:10px 0}#mine{margin-top:32px;padding-top:22px;border-top:2px solid var(--line)}
+ul{list-style:none;margin:0;padding:0}li button{width:100%;min-height:44px;padding:9px 0;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:start;cursor:pointer}li small{display:block}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
 <header><h1>Smart Bookshelf</h1><div id="shelf" role="group" aria-label="Your books"></div></header>
 <main>
 <section id="panel" hidden aria-live="polite"></section>
 <p id="status" role="status">Opening your shelf…</p>
-<form id="ask" hidden>
+<button class="b" type="button" id="retry" hidden>Try again</button>
+<section id="ask" hidden>
 <h2><label for="situation">What's going on?</label></h2>
 <textarea id="situation" rows="4" maxlength="5000" placeholder="I have to give a colleague hard feedback tomorrow"></textarea>
-<div class="row"><button class="b main" id="go">Find an idea</button><button class="b" type="button" id="stop" hidden>Stop</button></div>
+<div class="row"><button class="b main" type="button" id="go">Find an idea</button><button class="b" type="button" id="stop" hidden>Stop</button></div>
 <p class="soft">Sent to Claude to answer. This page doesn't save what you write.</p>
-</form>
+</section>
 <div id="answer" aria-live="polite"></div>
-<details id="add" hidden><summary>Add books</summary>
-<form id="addform"><label for="list">One book per line: title, author. Add ★4 for a rating, or "unread" if you haven't read it yet.</label>
+<section id="mine" hidden><h3>Your shelf</h3><p id="count"></p>
+<details id="all"><summary>See your books</summary><ul id="books"></ul></details>
+<details id="add"><summary>Add books</summary>
+<label for="list">One book per line: title, author. Add ★4 for a rating, or "unread" if you haven't read it yet.</label>
 <textarea id="list" rows="5" placeholder="Middlemarch, George Eliot unread"></textarea>
-<div class="row"><button class="b">Add these books</button></div><p id="added" role="status"></p></form></details>
+<div class="row"><button class="b" type="button" id="addgo">Add these books</button></div><p id="added" role="status"></p></details></section>
 </main>
 <script>
 {
@@ -107,6 +111,11 @@ function drawShelf() {
     return s;
   }));
   shelf.scrollLeft = x;
+  const unread = books.filter(b => b.unread).length;
+  $('count').textContent = `${books.length} ${books.length === 1 ? 'book' : 'books'}, ${unread} unread`;
+  $('all').hidden = !books.length;
+  $('books').replaceChildren(...books.map(b => el('li', {}, el('button', {type: 'button', onclick: () => openBook(b.id)},
+    b.title, el('small', {textContent: [b.author, b.rating && '★' + b.rating, b.unread && 'Unread'].filter(Boolean).join(' · ')})))));
   if (focused) shelf.querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus({preventScroll: true});
 }
 function showSpine(id) {
@@ -210,11 +219,10 @@ function drawPick(p, label, question) {
     el('div', {className: 'row'}, el('span', {textContent: question}), ...buttons, status));
 }
 
-$('ask').onsubmit = e => { e.preventDefault(); ask($('situation').value.trim(), []); };
+$('go').onclick = () => ask($('situation').value.trim(), []);
 $('stop').onclick = () => ctl?.abort();
-$('addform').onsubmit = async e => {
-  e.preventDefault();
-  const btn = e.submitter || $('addform').querySelector('button'), lines = $('list').value.split('\n').filter(l => l.trim() && !/^\s*(\d{4}|no date)\s*:?\s*$/i.test(l)), left = [];
+$('addgo').onclick = async () => {
+  const btn = $('addgo'), lines = $('list').value.split('\n').filter(l => l.trim() && !/^\s*(\d{4}|no date)\s*:?\s*$/i.test(l)), left = [];
   let added = 0, known = 0, order = Math.max(0, ...books.map(b => b.order || 0)), have = new Set(books.map(b => b.id));
   btn.disabled = true;
   for (const [i, line] of lines.entries()) {
@@ -230,26 +238,36 @@ $('addform').onsubmit = async e => {
   $('added').textContent = [`${added} added`, known && `${known} already on your shelf`, left.length && `${left.length} left above: they need a title and an author`].filter(Boolean).join(', ') + '.';
 };
 
-async function start(saved) {
+const use = async name => { try { return await window.claude?.use(name) ?? null; } catch { return null; } };
+let stops = [], timer;
+function trouble(text) { $('status').hidden = $('retry').hidden = false; $('status').textContent = text; }
+function showBooks(snap) {
+  // An empty copy the server hasn't confirmed doesn't mean the shelf is empty
+  if (snap.empty && snap.metadata.fromCache) return;
+  books = snap.docs.map(d => ({...d.data(), id: d.id})).filter(b => typeof b.title === 'string').sort((a, b) => (a.order || 0) - (b.order || 0));
+  drawShelf(); $('mine').hidden = false; $('ask').hidden = !books.length;
+  if (!books.length) $('add').open = true;
+  clearTimeout(timer); $('retry').hidden = true;
+  $('status').hidden = !!books.length; $('status').textContent = 'Your shelf is empty. Add some books to start.';
+  if (!loaded) { loaded = true; if (state.result) drawAnswer(); }
+}
+async function connect() {
+  stops.forEach(stop => stop()); stops = []; clearTimeout(timer);
+  $('retry').hidden = true; $('status').hidden = false; $('status').textContent = 'Opening your shelf…';
+  timer = setTimeout(() => trouble("Your shelf is taking too long to open. Your books are still saved."), 10000);
+  use('sample').then(s => { sample = s; });
+  db = await use('db');
+  if (!db) { clearTimeout(timer); trouble("Your shelf couldn't connect. Your books are still saved. Check that you're signed in to the Claude account that owns this page."); return; }
+  stops = [
+    db.collection('books').onSnapshot(showBooks, e => { clearTimeout(timer); trouble(`Your shelf stopped updating (${e?.code || 'unknown'}). Your books are still saved.`); }),
+    db.collection('feedback').onSnapshot(snap => { feedback = snap.docs.map(d => ({...d.data(), id: d.id})); }, () => {}),
+  ];
+}
+$('retry').onclick = connect;
+function start(saved) {
   if (saved) { Object.assign(state, saved); $('situation').value = state.situation; $('list').value = state.list; }
   window.claude?.hot?.snapshot(() => ({...state, situation: $('situation').value, list: $('list').value}));
-  const use = n => window.claude?.use ? window.claude.use(n).catch(() => null) : null;
-  use('sample')?.then(s => { sample = s; });
-  db = await use('db');
-  if (!db) { $('status').textContent = 'Your shelf only opens in the Claude app or on claude.ai, while you are signed in.'; return; }
-  const timer = setTimeout(() => { $('status').hidden = false; $('status').textContent = "Your shelf can't be reached yet. Check your connection."; }, 10000);
-  const failed = () => { clearTimeout(timer); $('status').hidden = false; $('status').textContent = "Your shelf couldn't be opened. Close this page and open it again."; };
-  db.collection('books').onSnapshot(snap => {
-    if (!snap.empty || !snap.metadata.fromCache) {
-      books = snap.docs.map(d => ({...d.data(), id: d.id})).filter(b => typeof b.title === 'string').sort((a, b) => (a.order || 0) - (b.order || 0));
-      drawShelf(); $('add').hidden = false; $('ask').hidden = !books.length;
-      if (!books.length) $('add').open = true;
-      $('status').hidden = !!books.length; $('status').textContent = 'Your shelf is empty. Add some books to start.';
-      if (!loaded) { loaded = true; if (state.result) drawAnswer(); }
-    }
-    if (!snap.metadata.fromCache) clearTimeout(timer);
-  }, failed);
-  db.collection('feedback').onSnapshot(snap => { feedback = snap.docs.map(d => ({...d.data(), id: d.id})); }, () => {});
+  connect();
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data);
 }
