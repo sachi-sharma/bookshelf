@@ -1,4 +1,6 @@
+import json
 import logging
+import sys
 
 import pytest
 
@@ -101,10 +103,49 @@ def test_bad_key(client, shelf, claude):
     assert "ANTHROPIC_API_KEY" in ask(client).json()["detail"]
 
 
-def test_no_key(client, shelf, claude, monkeypatch, tmp_path):
+@pytest.fixture
+def no_key(monkeypatch, tmp_path):
+    """No API key, no sign-in, and nothing on PATH. Returns the PATH folder."""
     monkeypatch.setattr(settings, "anthropic_api_key", "")
     for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", str(tmp_path))
+    return tmp_path
+
+
+def install_claude_code(folder, reply, exit_code=0):
+    """Put a stand-in `claude` command on PATH that records how it was called."""
+    script = folder / "claude"
+    script.write_text(
+        f"#!{sys.executable}\nimport json, sys\n"
+        f"json.dump([sys.argv[1:], sys.stdin.read()], open({str(folder / 'call.json')!r}, 'w'))\n"
+        f"print({json.dumps(reply)!r})\nsys.exit({exit_code})\n"
+    )
+    script.chmod(0o755)
+
+
+def test_no_key_and_no_claude_code(client, shelf, claude, no_key):
     response = ask(client)
-    assert response.status_code == 500 and "ANTHROPIC_API_KEY" in response.json()["detail"]
+    assert response.status_code == 500 and "Install Claude Code" in response.json()["detail"]
+
+
+def test_claude_code_is_used_without_a_key(client, shelf, no_key):
+    answer = {"use_now": pick(shelf["Quit"]["id"]), "read_next": None, "message": None}
+    install_claude_code(no_key, {"is_error": False, "structured_output": answer})
+    assert ask(client).json()["use_now"]["title"] == "Quit"
+    arguments, question = json.loads((no_key / "call.json").read_text())
+    assert SITUATION in question and SITUATION not in " ".join(arguments)
+    assert arguments[arguments.index("--tools") + 1] == ""
+
+
+@pytest.mark.parametrize("reply, exit_code, expected", [
+    ({"is_error": True, "result": "Not logged in"}, 1, "Not logged in"),
+    ({"is_error": False, "result": "private answer"}, 0, "check that you're signed in"),
+    ({"is_error": False, "structured_output": {"use_now": 1}}, 0, "garbled"),
+])
+def test_claude_code_failures(client, shelf, no_key, reply, exit_code, expected):
+    install_claude_code(no_key, reply, exit_code)
+    response = ask(client)
+    assert response.status_code == 502 and expected in response.json()["detail"]
+    assert "private answer" not in response.text

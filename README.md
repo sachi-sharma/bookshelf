@@ -11,10 +11,9 @@ Tell your bookshelf what's going on, and it finds an idea that helps from the bo
 
 ## Quick start
 
-You need Python 3.10+, Node.js 18+ and a Claude API key ([create one](https://platform.claude.com/keys/api-keys)).
+You need Python 3.10+, Node.js 18+, and [Claude Code](https://code.claude.com/docs) installed and signed in.
 
 ```bash
-cp backend/env.example backend/.env   # then add your key as ANTHROPIC_API_KEY
 ./start.sh
 ```
 
@@ -22,16 +21,18 @@ Open http://localhost:8000, then paste your book list or upload your Goodreads e
 
 On Windows, run `start.sh` in WSL.
 
+The app answers through your own Claude Code sign-in. To use a Claude API key instead, set `ANTHROPIC_API_KEY` in `backend/.env`.
+
 ## Privacy
 
 - Your books and feedback stay in `backend/bookshelf.db` on your computer. Git ignores that file.
-- Each question sends your situation, your book list (titles, authors, ratings, chapters) and past feedback to the Claude API. This app doesn't store or log the situation. Anthropic's own data retention applies; the default model requires 30 days.
+- Each question sends your situation, your book list (titles, authors, ratings, chapters) and past feedback to Claude. This app doesn't store or log the situation. Anthropic's own data retention applies; the default model requires 30 days.
 - There is no login yet, so the server only accepts connections from your own computer. Don't put it on the internet as it is.
 
 ## Development
 
 ```bash
-cd backend && .venv/bin/python -m pytest      # tests, no API key needed
+cd backend && .venv/bin/python -m pytest      # tests, no Claude access needed
 cd frontend && npm run dev                    # live-reloading frontend on http://localhost:3000
 ```
 

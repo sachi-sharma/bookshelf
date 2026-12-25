@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     google_books_api_key: str = ""  # Optional: Get from https://console.cloud.google.com/apis/credentials
     
     # Claude, used by the guide. Leave the key empty to use ANTHROPIC_API_KEY from the
-    # environment or an `ant auth login` sign-in.
+    # environment, or else this computer's Claude Code sign-in.
     anthropic_api_key: str = ""
     guide_model: str = "claude-opus-5-6"
     

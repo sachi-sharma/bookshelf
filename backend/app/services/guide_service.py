@@ -7,6 +7,10 @@ database, never from the model.
 """
 import json
 import logging
+import os
+import shutil
+import subprocess
+import tempfile
 from typing import List, Optional
 
 import anthropic
@@ -89,10 +93,74 @@ def _client() -> anthropic.Anthropic:
     return anthropic.Anthropic(**options)
 
 
-_SIGN_IN_HELP = "The guide needs access to Claude. Set ANTHROPIC_API_KEY in backend/.env and restart."
+_SIGN_IN_HELP = (
+    "The guide needs access to Claude. Install Claude Code and sign in, "
+    "or set ANTHROPIC_API_KEY in backend/.env and restart."
+)
 
 
 def _ask_claude(shelf_prompt: str, situation: str) -> _Answer:
+    """Use an API key when there is one, otherwise this computer's Claude Code sign-in."""
+    has_key = settings.anthropic_api_key or any(
+        os.environ.get(name) for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+    )
+    claude_code = None if has_key else shutil.which("claude")
+    if claude_code:
+        return _ask_claude_code(claude_code, shelf_prompt, situation)
+    return _ask_api(shelf_prompt, situation)
+
+
+def _ask_claude_code(command: str, shelf_prompt: str, situation: str) -> _Answer:
+    """
+    Ask through `claude -p`, with no tools, no saved session and none of the
+    user's own Claude Code settings.
+    """
+    # The question goes in through stdin: arguments are visible to other programs
+    question = f"The reader's shelf:\n{shelf_prompt}\n\nTheir situation:\n{situation}"
+    try:
+        # An empty folder, so no project's CLAUDE.md is picked up
+        with tempfile.TemporaryDirectory() as folder:
+            result = subprocess.run(
+                [
+                    command, "-p",
+                    "--model", settings.guide_model,
+                    "--effort", "medium",
+                    "--tools", "",
+                    "--strict-mcp-config",
+                    "--disable-slash-commands",
+                    "--setting-sources", "",
+                    "--no-session-persistence",
+                    "--output-format", "json",
+                    "--json-schema", json.dumps(_Answer.model_json_schema()),
+                    "--system-prompt", SYSTEM_PROMPT,
+                ],
+                input=question, capture_output=True, encoding="utf-8", timeout=180, cwd=folder,
+            )
+    except subprocess.TimeoutExpired:
+        raise ExternalAPIError("Claude", "Claude took too long to answer. Please try again.") from None
+
+    try:
+        reply = json.loads(result.stdout)
+    except ValueError:
+        reply = {}
+    if result.returncode != 0 or reply.get("is_error") or not reply.get("structured_output"):
+        # On errors "result" is Claude Code's own message, e.g. to sign in or a usage limit.
+        # Otherwise it could be the answer, so it isn't logged or shown.
+        reason = reply.get("result") if reply.get("is_error") else None
+        logger.error("Claude Code gave no usable answer (exit %s): %s", result.returncode, reason)
+        raise ExternalAPIError(
+            "Claude",
+            f"Claude Code couldn't answer: {reason}" if reason
+            else "Claude Code couldn't answer. Run claude in your terminal to check that you're signed in.",
+        )
+    try:
+        return _Answer.model_validate(reply["structured_output"])
+    except ValidationError:
+        logger.error("Claude's answer did not match the expected format")
+        raise ExternalAPIError("Claude", "The answer came back garbled. Please try again.") from None
+
+
+def _ask_api(shelf_prompt: str, situation: str) -> _Answer:
     try:
         response = _client().beta.messages.parse(
             model=settings.guide_model,
