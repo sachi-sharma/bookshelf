@@ -21,6 +21,7 @@ from sqlalchemy import and_
 
 from app import models
 from app.schemas import BookCreate
+from app.services.book_matching import find_book
 
 logger = logging.getLogger(__name__)
 
@@ -121,12 +122,7 @@ def find_or_create_book(
     
     # Fallback to Title + Author
     if not book and title and author:
-        book = db.query(models.Book).filter(
-            and_(
-                models.Book.title == title,
-                models.Book.author == author
-            )
-        ).first()
+        book = find_book(db, title, author)
     
     # If found, only update missing fields (don't overwrite existing data)
     if book:
@@ -416,7 +412,7 @@ def import_goodreads_csv(
     logger.info(f"Starting Goodreads import for user {user_id}")
     
     try:
-        with open(csv_path, 'r', encoding='utf-8') as f:
+        with open(csv_path, 'r', encoding='utf-8-sig') as f:
             # Try to detect delimiter (Goodreads uses comma, but handle edge cases)
             sample = f.read(1024)
             f.seek(0)
@@ -451,12 +447,7 @@ def import_goodreads_csv(
                     if isbn:
                         existing_book = db.query(models.Book).filter(models.Book.isbn == isbn).first()
                     if not existing_book and title and author:
-                        existing_book = db.query(models.Book).filter(
-                            and_(
-                                models.Book.title == title,
-                                models.Book.author == author
-                            )
-                        ).first()
+                        existing_book = find_book(db, title, author)
                     
                     # Find or create book
                     book = find_or_create_book(db, row)

@@ -37,7 +37,12 @@ class Settings(BaseSettings):
     goodreads_api_secret: str = ""  # ⚠️ DEPRECATED
     google_books_api_key: str = ""  # Optional: Get from https://console.cloud.google.com/apis/credentials
     
-    # LLM Provider Settings
+    # Claude, used by the guide. Leave the key empty to use ANTHROPIC_API_KEY from the
+    # environment or an `ant auth login` sign-in.
+    anthropic_api_key: str = ""
+    guide_model: str = "claude-opus-5-6"
+    
+    # LLM Provider Settings (older recommendations feature)
     llm_provider: str = "groq"  # Options: "openai", "groq" (FREE), "huggingface" (FREE), "together" (FREE)
     llm_model: str = "llama-3.1-8b-instant"  # Default: Groq's free fast model
     openai_api_key: str = ""  # For OpenAI (gpt-4o-mini, etc.)

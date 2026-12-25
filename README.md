@@ -1,74 +1,43 @@
 # Smart Bookshelf
 
-A personal reading companion that learns your reading patterns and recommends the perfect book for any moment.
+Tell your bookshelf what's going on, and it finds an idea that helps from the books you own.
 
-## Features
+## What it does
 
-- **Smart Recommendations** - Get personalized book recommendations based on time of day, mood, and reading history
-- **Reading Tracking** - Log reading sessions with mood and duration
-- **AI-Powered** - Uses LLM (OpenAI, Groq, Hugging Face, or Together AI) to understand your preferences
-- **Pattern Learning** - Learns from your reading history and gets smarter over time
+- **Use this now:** an idea from a book you've read, with something concrete to try and where it may not fit
+- **Read this next:** an unread book on your shelf that suits the situation
+- **Honest chapters:** it only names a chapter that is in the book's stored contents list. Otherwise it says "Chapter not confirmed"
+- **Learns what works:** tap "Did it help?" and later answers take it into account
 
-## Quick Start
+## Quick start
 
-### Prerequisites
-- Python 3.9+
-- Node.js 16+
-- PostgreSQL (optional - SQLite works for development)
-
-### Backend Setup
+You need Python 3.10+, Node.js 18+ and a Claude API key ([create one](https://platform.claude.com/keys/api-keys)).
 
 ```bash
-cd backend
-python -m venv venv
-source venv/bin/activate  # Windows: venv\Scripts\activate
-pip install -r requirements.txt
-
-# Create .env file (optional - uses SQLite by default)
-cp env.example .env
-
-# Create database
-python -c "from app.database import engine, Base; from app import models; Base.metadata.create_all(bind=engine)"
-
-# Run server
-uvicorn app.main:app --reload
+cp backend/env.example backend/.env   # then add your key as ANTHROPIC_API_KEY
+./start.sh
 ```
 
-### Frontend Setup
+Open http://localhost:8000, then paste your book list or upload your Goodreads export.
+
+On Windows, run `start.sh` in WSL.
+
+## Privacy
+
+- Your books and feedback stay in `backend/bookshelf.db` on your computer. Git ignores that file.
+- Each question sends your situation, your book list (titles, authors, ratings, chapters) and past feedback to the Claude API. This app doesn't store or log the situation. Anthropic's own data retention applies; the default model requires 30 days.
+- There is no login yet, so the server only accepts connections from your own computer. Don't put it on the internet as it is.
+
+## Development
 
 ```bash
-cd frontend
-npm install
-npm run dev
+cd backend && .venv/bin/python -m pytest      # tests, no API key needed
+cd frontend && npm run dev                    # live-reloading frontend on http://localhost:3000
 ```
 
-### Configure LLM Provider (Optional)
+The guide is in `backend/app/services/guide_service.py`, and its screen in `frontend/src/pages/Guide.tsx`. Set `GUIDE_MODEL` in `backend/.env` to change the model.
 
-Edit `backend/.env`:
-
-```env
-# Choose one LLM provider
-LLM_PROVIDER=groq  # Options: openai, groq, huggingface, together
-GROQ_API_KEY=your_key_here  # Get free key at https://console.groq.com
-```
-
-**Free Options:**
-- **Groq**: Free tier available - fastest option
-- **Hugging Face**: Free tier available
-- **Together AI**: Free tier available
-- **OpenAI**: Paid (but most accurate)
-
-### Access the App
-
-- Frontend: http://localhost:5173
-- API Docs: http://localhost:8000/docs
-- API: http://localhost:8000
-
-## Usage
-
-1. **Get Recommendations**: Visit the Home page to see personalized recommendations
-2. **Log Reading**: Go to the Log page to record reading sessions
-3. **Manage Books**: View and organize books by status (Reading, Paused, Finished, Want to Read)
+The earlier recommendations, reading log and integrations code is still in the repo but no longer linked from the app. Parts of `docs/` describe that version.
 
 ## Project Structure
 
@@ -96,11 +65,6 @@ See the [docs/](docs/) directory for detailed documentation:
 - [Features Guide](docs/FEATURES.md)
 - [API Reference](docs/API.md)
 - [Architecture](docs/ARCHITECTURE.md)
-
-## Troubleshooting
-
-- **Database Issues**: SQLite works out of the box (default). For PostgreSQL, set `DATABASE_URL` in `.env`
-- **LLM Provider Issues**: Check API key is set in `.env` and verify provider name is correct
 
 ## License
 

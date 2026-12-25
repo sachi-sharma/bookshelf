@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, Float, ForeignKey, Text, Boolean, JSON
+from sqlalchemy import Column, Integer, String, DateTime, Float, ForeignKey, Text, Boolean, JSON, UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -166,3 +166,37 @@ class AgentSuggestion(Base):
     # Relationships
     user = relationship("User", back_populates="agent_suggestions")
     book = relationship("Book", backref="agent_suggestions")
+
+
+class BookChapter(Base):
+    """
+    A chapter title taken from a book's real table of contents.
+
+    The guide may only name chapters stored here, so a chapter reference is
+    never something the model made up.
+    """
+    __tablename__ = "book_chapters"
+
+    id = Column(Integer, primary_key=True, index=True)
+    book_id = Column(Integer, ForeignKey("books.id"), nullable=False, index=True)
+    position = Column(Integer, nullable=False)  # Order within the book
+    number = Column(String)  # As printed, e.g. "3"; empty for unnumbered chapters
+    title = Column(String, nullable=False)
+    source = Column(String, nullable=False)  # "built_in" or "user"
+
+
+class GuideFeedback(Base):
+    """
+    "Did it help?" for one idea from one book.
+
+    Deliberately holds no situation or advice text: those are never stored.
+    """
+    __tablename__ = "guide_feedback"
+    __table_args__ = (UniqueConstraint("user_id", "book_id", "concept"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    book_id = Column(Integer, ForeignKey("books.id"), nullable=False)
+    concept = Column(String, nullable=False)
+    helped = Column(Boolean, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())

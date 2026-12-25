@@ -8,8 +8,8 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { sessionsApi, booksApi, integrationsApi, ReadingSession, Book } from '../services/api'
-import { BookOpen, Clock, Search } from 'lucide-react'
+import { sessionsApi, booksApi, integrationsApi, Book } from '../services/api'
+import { Clock, Search } from 'lucide-react'
 
 const moods = ['relaxed', 'focused', 'curious', 'stressed', 'excited', 'calm']
 
@@ -165,7 +165,7 @@ export default function Log() {
                           description: book.description,
                           cover_image_url: book.imageLinks?.thumbnail || book.thumbnail || book.cover_image_url,
                           page_count: book.pageCount || book.page_count,
-                        })
+                        } as Book)
                       }}
                       className="w-full text-left px-4 py-2 hover:bg-gray-50 border-b border-gray-100 last:border-b-0"
                     >

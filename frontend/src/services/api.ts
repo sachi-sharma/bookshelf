@@ -1,6 +1,6 @@
 import axios from 'axios'
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1'
+const API_BASE_URL = import.meta.env.VITE_API_URL || '/api/v1'
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -145,6 +145,73 @@ export const preferencesApi = {
   delete: (bookId: number) => api.delete(`/books/${bookId}/preference`),
 }
 
+export type ReadingStatus = 'read' | 'currently_reading' | 'paused' | 'abandoned' | 'want_to_read'
+
+export interface Chapter {
+  id: number
+  number?: string | null
+  title: string
+}
+
+export interface ShelfBook {
+  id: number
+  title: string
+  author?: string | null
+  rating?: number | null
+  status?: ReadingStatus | null
+  chapters: Chapter[]
+}
+
+export interface ShelfImportResult {
+  added: number
+  updated: number
+  skipped: number
+}
+
+export interface GuidePick {
+  book_id: number
+  title: string
+  author?: string | null
+  concept: string
+  why_it_fits: string
+  try_this: string
+  may_not_fit: string
+  chapter?: Chapter | null
+}
+
+export interface GuideAnswer {
+  use_now?: GuidePick | null
+  read_next?: GuidePick | null
+  message?: string | null
+}
+
+export const shelfApi = {
+  get: () => api.get<ShelfBook[]>('/shelf').then(res => res.data),
+  importText: (text: string) =>
+    api.post<ShelfImportResult>('/shelf/import-text', { text }).then(res => res.data),
+  importGoodreads: (file: File) =>
+    api.postForm<ShelfImportResult>('/shelf/import-goodreads', { file }).then(res => res.data),
+  update: (bookId: number, data: { status?: ReadingStatus; contents?: string }) =>
+    api.patch(`/shelf/${bookId}`, data),
+  remove: (bookId: number) => api.delete(`/shelf/${bookId}`),
+}
+
+export const guideApi = {
+  // Claude can take a while to think, so this waits longer than other requests
+  ask: (situation: string, excludeBookIds: number[]) =>
+    api.post<GuideAnswer>('/guide', { situation, exclude_book_ids: excludeBookIds }, { timeout: 200_000 })
+      .then(res => res.data),
+  feedback: (data: { book_id: number; concept: string; helped: boolean }) =>
+    api.post('/guide/feedback', data),
+}
+
+export function errorMessage(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    const detail = error.response?.data?.detail
+    if (typeof detail === 'string') return detail
+    if (!error.response) return "Can't reach the bookshelf server. Is it still running?"
+  }
+  return 'Something went wrong. Please try again.'
+}
 
 export default api
-

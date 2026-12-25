@@ -1,15 +1,19 @@
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from datetime import datetime
+from fastapi.staticfiles import StaticFiles
+from datetime import datetime, timezone
+from pathlib import Path
+from sqlalchemy import text
 import logging
 import sys
 
 from app.config import settings
-from app.database import get_db, engine, Base
-from app.api import books, sessions, recommendations, integrations, preferences
+from app.database import SessionLocal, engine, Base
+from app.api import books, sessions, recommendations, integrations, preferences, shelf, guide
 from app.core.middleware import RequestLoggingMiddleware
 from app.core.exceptions import BookshelfException
+from app.core.local_user import ensure_local_user
 
 # Configure logging
 logging.basicConfig(
@@ -21,8 +25,18 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# At DEBUG these log whole request bodies, which would write the user's private
+# situations to the log.
+for _name in ("anthropic", "httpx", "httpx2", "httpcore", "httpcore2"):
+    logging.getLogger(_name).setLevel(logging.WARNING)
+
 # Create database tables
 Base.metadata.create_all(bind=engine)
+
+if settings.debug:
+    # Single-user local mode treats every request as user 1, so that user must exist
+    with SessionLocal() as _db:
+        ensure_local_user(_db)
 
 app = FastAPI(
     title="Smart Bookshelf API",
@@ -48,37 +62,25 @@ app.include_router(sessions.router, prefix="/api/v1", tags=["reading-sessions"])
 app.include_router(recommendations.router, prefix="/api/v1", tags=["recommendations"])
 app.include_router(integrations.router, prefix="/api/v1", tags=["integrations"])
 app.include_router(preferences.router, prefix="/api/v1", tags=["preferences"])
-
-
-@app.get("/")
-async def root():
-    return {
-        "message": "Smart Bookshelf API",
-        "version": "1.0.0",
-        "docs": "/docs"
-    }
+app.include_router(shelf.router, prefix="/api/v1", tags=["shelf"])
+app.include_router(guide.router, prefix="/api/v1", tags=["guide"])
 
 
 @app.get("/health")
 async def health_check():
     """Health check endpoint"""
+    timestamp = datetime.now(timezone.utc).isoformat()
     try:
-        # Test database connection
-        db = next(get_db())
-        db.execute("SELECT 1")
-        db.close()
-        return {
-            "status": "healthy",
-            "timestamp": datetime.utcnow(),
-            "database": "connected"
-        }
+        with SessionLocal() as db:
+            db.execute(text("SELECT 1"))
+        return {"status": "healthy", "timestamp": timestamp, "database": "connected"}
     except Exception as e:
         logger.error(f"Health check failed: {e}")
         return JSONResponse(
             status_code=503,
             content={
                 "status": "unhealthy",
-                "timestamp": datetime.utcnow(),
+                "timestamp": timestamp,
                 "database": "disconnected",
                 "error": str(e) if settings.debug else "Database connection failed"
             }
@@ -133,3 +135,13 @@ async def global_exception_handler(request: Request, exc: Exception):
         }
     )
 
+
+# Serve the built frontend, when there is one, so the whole app runs on one port.
+# Mounted last so it never shadows the API.
+_frontend = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+if _frontend.is_dir():
+    app.mount("/", StaticFiles(directory=_frontend, html=True), name="frontend")
+else:
+    @app.get("/")
+    async def root():
+        return {"message": "Smart Bookshelf API", "version": "1.0.0", "docs": "/docs"}

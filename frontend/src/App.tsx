@@ -1,5 +1,6 @@
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom'
+import { HashRouter as Router, Routes, Route } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import Guide from './pages/Guide'
 import Home from './pages/Home'
 import Log from './pages/Log'
 import Integrations from './pages/Integrations'
@@ -13,7 +14,8 @@ function App() {
       <Router>
         <Layout>
           <Routes>
-            <Route path="/" element={<Home />} />
+            <Route path="/" element={<Guide />} />
+            <Route path="/library" element={<Home />} />
             <Route path="/log" element={<Log />} />
             <Route path="/log-reading" element={<Log />} />
             <Route path="/integrations" element={<Integrations />} />

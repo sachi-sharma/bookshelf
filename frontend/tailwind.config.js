@@ -6,7 +6,10 @@ export default {
   ],
   theme: {
     extend: {
+      fontFamily: { serif: ['"Iowan Old Style"', 'Palatino', '"Palatino Linotype"', 'Georgia', 'serif'] },
       colors: {
+        spine: { 100: '#dfe9e4', 700: '#2c5a4f', 900: '#1f3a34' },
+        paper: '#f6f5f0',
         primary: {
           50: '#f0f9ff',
           100: '#e0f2fe',

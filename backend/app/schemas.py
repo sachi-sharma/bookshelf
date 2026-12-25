@@ -1,5 +1,5 @@
-from pydantic import BaseModel, EmailStr, field_validator
-from typing import Optional, List, Dict, Any, Union
+from pydantic import BaseModel, EmailStr, Field, field_validator
+from typing import Optional, List, Dict, Any, Literal, Union
 from datetime import datetime, date
 
 
@@ -265,3 +265,65 @@ class ReflectionResponse(BaseModel):
     secondary_prompt: Optional[str] = None
     tone: str  # "gentle" | "reflective"
 
+
+# Shelf Schemas
+class ChapterResponse(BaseModel):
+    id: int
+    number: Optional[str] = None
+    title: str
+
+    class Config:
+        from_attributes = True
+
+
+class ShelfBook(BaseModel):
+    id: int
+    title: str
+    author: Optional[str] = None
+    rating: Optional[int] = None
+    status: Optional[str] = None
+    chapters: List[ChapterResponse] = []
+
+
+class ShelfImportText(BaseModel):
+    text: str = Field(min_length=1, max_length=200_000)
+
+
+class ShelfImportResult(BaseModel):
+    added: int
+    updated: int
+    skipped: int
+
+
+class ShelfBookUpdate(BaseModel):
+    status: Optional[Literal["read", "currently_reading", "paused", "abandoned", "want_to_read"]] = None
+    contents: Optional[str] = Field(default=None, max_length=50_000)  # Pasted table of contents
+
+
+# Guide Schemas
+class GuideRequest(BaseModel):
+    situation: str = Field(min_length=3, max_length=5_000)
+    exclude_book_ids: List[int] = Field(default_factory=list, max_length=200)
+
+
+class GuidePickResponse(BaseModel):
+    book_id: int
+    title: str
+    author: Optional[str] = None
+    concept: str
+    why_it_fits: str
+    try_this: str
+    may_not_fit: str
+    chapter: Optional[ChapterResponse] = None  # None means "chapter not confirmed"
+
+
+class GuideResponse(BaseModel):
+    use_now: Optional[GuidePickResponse] = None
+    read_next: Optional[GuidePickResponse] = None
+    message: Optional[str] = None
+
+
+class GuideFeedbackCreate(BaseModel):
+    book_id: int
+    concept: str = Field(min_length=1, max_length=300)
+    helped: bool

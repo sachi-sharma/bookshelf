@@ -1,0 +1,12 @@
+[
+  {"title": "Never Split the Difference", "author": "Chris Voss",
+   "chapters": {"2": "Be a Mirror", "3": "Don't Feel Their Pain, Label It", "4": "Beware \"Yes\"—Master \"No\"", "7": "Create the Illusion of Control"}},
+  {"title": "Thinking in Systems", "author": "Donella Meadows",
+   "chapters": {"1": "The Basics", "2": "A Brief Visit to the Systems Zoo", "5": "System Traps . . . and Opportunities", "6": "Leverage Points—Places to Intervene in a System", "7": "Living in a World of Systems"}},
+  {"title": "The Manager's Path", "author": "Camille Fournier",
+   "chapters": {"1": "Management 101", "2": "Mentoring", "3": "Tech Lead", "4": "Managing People", "9": "Bootstrapping Culture"}},
+  {"title": "The Psychology of Money", "author": "Morgan Housel",
+   "chapters": {"1": "No One's Crazy", "2": "Luck & Risk", "3": "Never Enough", "4": "Confounding Compounding", "5": "Getting Wealthy vs. Staying Wealthy", "6": "Tails, You Win", "7": "Freedom", "8": "Man in the Car Paradox", "9": "Wealth Is What You Don't See", "10": "Save Money", "11": "Reasonable > Rational"}},
+  {"title": "The Making of a Manager", "author": "Julie Zhuo",
+   "chapters": {"1": "What Is Management?"}}
+]
