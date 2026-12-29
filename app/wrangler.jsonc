@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "smart-bookshelf",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "public", "run_worker_first": ["/api/*"] },
+  "durable_objects": { "bindings": [{ "name": "LEDGER", "class_name": "Ledger" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Ledger"] }],
+  // Off on purpose: requests can hold personal text, and nothing here should record them
+  "observability": { "enabled": false },
+  "vars": {
+    "QUESTIONS_PER_PERSON": "100", // a month
+    "DOLLARS_PER_PERSON": "5",     // a month
+    "DOLLARS_TOTAL": "50"          // a month, everyone together
+  }
+}

@@ -1,0 +1,7 @@
+.locked>body>*:not(#welcome){display:none!important}
+#welcome{min-height:100vh;background:var(--wall);color:#fff;padding:max(32px,env(safe-area-inset-top)) 20px 32px}
+#welcome>div{max-width:520px;margin:auto}#welcome h1{font-size:38px;padding:0 0 12px}#welcome h2{font-size:24px;margin-top:28px}
+#welcome input{width:100%;min-height:52px;margin-top:8px;padding:10px 14px;font:600 20px Figtree,sans-serif;letter-spacing:2px;text-transform:uppercase;color:#2a1519;background:#fff;border:0;border-radius:8px}
+#welcome .b{color:#2a1519;background:#f7d774;border-color:#f7d774}#welcome .plain{color:#fff;background:none;border-color:#fff}
+#welcome ol{padding-inline-start:22px;margin:8px 0}#welcome li{margin:6px 0}#welcome strong{letter-spacing:1px}
+@media(display-mode:standalone){header{padding-top:env(safe-area-inset-top)}}

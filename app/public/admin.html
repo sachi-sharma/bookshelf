@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Bookshelf invites</title>
+<style>
+:root{color-scheme:light dark}*{box-sizing:border-box}body{max-width:640px;margin:auto;padding:24px 16px;font:17px/1.5 system-ui,sans-serif}[hidden]{display:none!important}
+input,button{min-height:44px;font:inherit;padding:8px 14px;border-radius:8px;border:2px solid #8888}input{width:100%;margin:8px 0}button{cursor:pointer}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 0;border-bottom:1px solid #8886}.row b{letter-spacing:1px}.row span{flex:1 1 180px}.off b{text-decoration:line-through}
+</style></head><body>
+<h1>Invites</h1>
+<form id="in"><label for="key">Your admin password</label><input id="key" type="password" autocomplete="current-password"><button>Open</button></form>
+<div id="main" hidden><button id="new" type="button">New invite</button><p id="total"></p><div id="codes"></div></div>
+<p id="said" role="status"></p>
+<script>
+const $ = id => document.getElementById(id), money = m => '$' + (m / 1e6).toFixed(2), pretty = c => c.slice(0, 4) + '-' + c.slice(4);
+const node = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+async function call(action, body) {
+  $('said').textContent = '';
+  let r, d; try { r = await fetch('/api/admin/' + action, {method: 'POST', headers: {'x-admin': $('key').value, 'content-type': 'application/json'}, body: JSON.stringify(body || {})}); d = await r.json(); } catch { $('said').textContent = "That didn't work. Please try again."; return; }
+  if (!r.ok) { $('said').textContent = d.text || "That didn't work."; return; }
+  $('in').hidden = true; $('main').hidden = false;
+  $('total').textContent = `This month: ${money(d.codes.reduce((n, c) => n + c.micros, 0))} of ${money(d.limits.total)}.`;
+  $('codes').replaceChildren(...d.codes.map(c => node('div', {className: 'row' + (c.active ? '' : ' off')},
+    node('span', {}, node('b', {textContent: pretty(c.code)}), node('br'), `${c.questions} of ${d.limits.questions} questions, ${money(c.micros)}`),
+    node('button', {type: 'button', textContent: 'Copy invite', onclick: () => copy(c.code)}),
+    node('button', {type: 'button', textContent: c.active ? 'Turn off' : 'Turn on', onclick: () => call('active', {code: c.code, on: !c.active})}))));
+  return d;
+}
+async function copy(code) {
+  const text = `Try my bookshelf app: ${location.origin}/#${pretty(code)}`;
+  try { await navigator.clipboard.writeText(text); $('said').textContent = 'Copied. Paste it into a message to your friend.'; } catch { $('said').textContent = text; }
+}
+$('in').onsubmit = e => { e.preventDefault(); call('list'); };
+$('new').onclick = async () => { const d = await call('create'); if (d) $('said').textContent = `New code: ${pretty(d.made)}. Tap "Copy invite" to send it.`; };
+</script></body></html>

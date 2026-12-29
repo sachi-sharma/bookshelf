@@ -74,3 +74,12 @@ See the [docs/](docs/) directory for detailed documentation:
 ## License
 
 MIT
+
+## Hosted version for friends
+
+`app/` is the same page as the phone version, for people without a Claude account. Books stay in each person's browser. A small Cloudflare Worker passes questions to the Claude API and stores only invite codes, with each code's monthly question count and cost.
+
+- **Set up or update:** `app/deploy.sh`. It needs Node.js, a Cloudflare account and a Claude API key.
+- **Invite people:** open `/admin.html` on your app's address.
+- **Limits:** `QUESTIONS_PER_PERSON`, `DOLLARS_PER_PERSON` and `DOLLARS_TOTAL` in `app/wrangler.jsonc`, all per month.
+- **After changing `phone/index.html`:** run `npm run build` in `app/`, then `npm test`. The tests use a stand-in for Claude and need Playwright.

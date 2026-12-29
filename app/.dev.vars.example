@@ -1,0 +1,4 @@
+# Your Claude API key, from platform.claude.com
+ANTHROPIC_API_KEY=""
+# A password you choose for the invites page. At least 20 characters.
+ADMIN_KEY=""

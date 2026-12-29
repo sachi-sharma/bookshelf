@@ -49,7 +49,7 @@ ul{list-style:none;margin:0;padding:0}li button{width:100%;min-height:44px;paddi
 <button class="b" type="button" id="retry" hidden>Try again</button>
 <section id="follow" hidden aria-label="Follow-up"></section>
 <details id="daily" hidden></details>
-<section id="ask" hidden>
+<section id="ask">
 <h2><label for="situation">What's going on?</label></h2>
 <textarea id="situation" rows="4" maxlength="5000" placeholder="I have to give a colleague hard feedback tomorrow"></textarea>
 <div class="row"><button class="b main" type="button" id="go">Find an idea</button><button class="b" type="button" id="stop" hidden>Stop</button></div>
@@ -63,11 +63,15 @@ ul{list-style:none;margin:0;padding:0}li button{width:100%;min-height:44px;paddi
 <label for="list">One book per line: title, author. Add ★4 for a rating, or "unread" if you haven't read it yet.</label>
 <textarea id="list" rows="5" placeholder="Middlemarch, George Eliot unread"></textarea>
 <div class="row"><button class="b" type="button" id="addgo">Add these books</button></div><p id="added" role="status"></p></details>
+<div id="more"></div><p id="moresaid" role="status"></p>
 <claude-share></claude-share></details>
 </main>
 <script>
 {
-const PROMPT = `You help one reader use the books on their own shelf. They describe a situation, and you point them to the idea from their books that would help most.
+/* prompts: app/build.mjs copies this block to the server of the hosted version */
+const CATEGORIES = ['Work', 'Relationships', 'Money', 'Big life questions', 'How the world works', 'Pure fun'];
+const PROMPTS = {
+ask: d => `You help one reader use the books on their own shelf. They describe a situation, and you point them to the idea from their books that would help most.
 
 Fill these slots, each only if there is a real fit:
 - use_now: an idea from a book in "already_read" that they can apply to this situation.
@@ -99,9 +103,29 @@ Writing new_book, in the same language. Tell them about the book, not a single i
 
 If the situation suggests someone may be in danger, being abused, or thinking about harming themselves, leave every slot null and use message to say so with care and encourage them to contact local emergency services, a crisis line or someone they trust now. For serious medical, legal or financial decisions, you may still offer an idea, and use message to say a professional should be involved. Otherwise message is null.
 
-Reply with only one JSON object: {"use_now": pick or null, "read_next": pick or null, "new_book": book or null, "message": string or null}, where a book is {"title": string, "author": string, "about": string, "why_it_fits": string, "how_to_start": string, "may_not_fit": string} and a pick is {"book_id": string, "concept": string, "why_it_fits": string, "try_this": string, "may_not_fit": string, "chapter_id": string or null}.`;
+Reply with only one JSON object: {"use_now": pick or null, "read_next": pick or null, "new_book": book or null, "message": string or null}, where a book is {"title": string, "author": string, "about": string, "why_it_fits": string, "how_to_start": string, "may_not_fit": string} and a pick is {"book_id": string, "concept": string, "why_it_fits": string, "try_this": string, "may_not_fit": string, "chapter_id": string or null}.
+
+The reader's shelf:
+${JSON.stringify(d.shelf)}
+
+Their situation:
+${d.situation}`,
+sort: d => `Sort each book into exactly one of these categories: ${JSON.stringify(CATEGORIES)}. Reply with only a JSON object from book_id to category. Leave out a book you don't know.
+
+${JSON.stringify(d.books)}`,
+daily: d => `Write daily ideas from books the reader owns. For each book you know well, give up to two ideas that are genuinely in that specific book. Novels and memoirs count: use a theme or what a character lives through, without spoiling an ending. Skip any book you do not know well or are unsure about: skipping is better than guessing. For a recent book, check you really know the content, not just the title.
+- book_id: copied exactly as given.
+- idea: the idea in up to 9 plain words.
+- about: one or two sentences on what the book says or shows. Never present words as a quotation, and never mention chapters or pages.
+- try_this: one small thing to do today, one sentence.
+Plain, warm, direct language. No slogans.
+
+Reply with only one JSON object: {"ideas": [{"book_id": string, "idea": string, "about": string, "try_this": string}]}.
+
+${JSON.stringify(d.books)}`,
+};
+/* end prompts */
 const COLORS = [['#f7d774','#2a1519'],['#f3b9c4','#2a1519'],['#2c5fa6','#fff'],['#fff3e6','#2a1519'],['#2a1519','#fff'],['#9fd3e0','#2a1519'],['#6a3b7a','#fff']];
-const CATEGORIES = ['Work', 'Relationships', 'Money', 'Big life questions', 'How the world works', 'Pure fun'];
 const ERRORS = {
   not_granted: "This page needs your permission to ask Claude. Reload it and choose Allow.",
   sampling_disabled: "Claude isn't available on this account right now.",
@@ -109,12 +133,16 @@ const ERRORS = {
   refused: "Claude declined this one. Try describing it differently.",
   invalid_json: "The answer came back garbled. Please try again.",
 };
+const DAY = 864e5;
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
 const button = (text, onclick, more) => el('button', {type: 'button', className: 'b', textContent: text, onclick, ...more});
 const hash = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 const slug = s => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'book-' + hash(s);
-let db, sample, cats = {}, catsReady = false, ideas = [], skip = 0, shown = '', only = '', books = [], feedback = [], state = {situation: '', list: '', result: null, asked: '', seen: [], suggested: []}, ctl, loaded = false;
+// The hosted version brings its own ask(), which keeps the instructions on its server
+const askClaude = (kind, data, modelTier, signal) => sample.ask ? sample.ask(kind, data, signal) : sample.json(PROMPTS[kind](data), {modelTier, cache: false, ...(signal && {signal})});
+const problem = e => e?.text || (e?.code === 'cancelled' ? '' : e?.code === 'rate_limited' ? (e.reason === 'usage_limit' ? "You've reached your Claude usage limit. Try again after it resets." : 'Too many questions at once. Try again in a minute.') : ERRORS[e?.code] || "Claude couldn't answer. Please try again.");
+let db, sample, skipped = [], writing = false, live = false, cats = {}, catsReady = false, ideas = [], skip = 0, shown = '', only = '', books = [], feedback = [], state = {situation: '', list: '', result: null, asked: '', seen: [], suggested: []}, ctl, loaded = false;
 
 const save = async (task, where) => {
   try { await task(); return true; } catch (e) { where.textContent = e?.code === 'quota_exceeded' ? "Your shelf is full, so that wasn't saved." : "That didn't save. Check your connection and try again."; return false; }
@@ -161,18 +189,43 @@ function drawCats() {
 }
 // One idea a day, the same on every device. Written ahead of time, so opening the page asks Claude nothing.
 function drawDaily() {
-  const box = $('daily'), usable = ideas.filter(i => books.some(b => b.id === i.book_id));
+  const box = $('daily'), has = id => ideas.some(i => i.book_id === id), usable = ideas.filter(i => books.some(b => b.id === i.book_id));
+  const missing = catsReady ? books.filter(b => !b.unread && !has(b.id) && !skipped.includes(b.id)) : [];
   box.hidden = !usable.length;
+  $('more').replaceChildren(...(missing.length && sample && !writing ? [button(usable.length ? `Write daily ideas for ${missing.length} more ${missing.length === 1 ? 'book' : 'books'}` : 'Write daily ideas from my books', () => writeIdeas(missing))] : []));
   if (!usable.length) return;
   const now = new Date(), day = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 864e5);
   const i = usable[(day + skip) % usable.length], b = books.find(x => x.id === i.book_id), key = b.id + i.idea;
   if (shown === key) return;
   shown = key;
+  const status = el('small'); status.setAttribute('role', 'status');
+  const tryIt = button("I'll try this", async () => {
+    tryIt.disabled = true;
+    if (await save(() => db.doc('feedback/' + b.id + '-' + hash(i.idea)).set({book_id: b.id, concept: i.idea.slice(0, 200), trying: true, due: Date.now() + 3 * DAY, at: Date.now()}), status)) {
+      status.textContent = "Saved. I'll ask how it went in 3 days."; tryIt.setAttribute('aria-pressed', true);
+    }
+    tryIt.disabled = false;
+  });
+  tryIt.setAttribute('aria-pressed', feedback.some(f => f.trying && f.id === b.id + '-' + hash(i.idea)));
   box.replaceChildren(
     el('summary', {}, (skip ? 'Another idea: ' : "Today's idea: ") + i.idea, el('br'), el('small', {}, el('cite', {textContent: b.title}), ', ' + b.author)),
     el('p', {textContent: i.about}), el('h4', {textContent: 'Try this today'}), el('p', {textContent: i.try_this}),
     el('p', {}, el('small', {textContent: "In Claude's words, not a quote from the book."})),
-    button('Show another', () => { skip++; drawDaily(); $('daily').querySelector('summary').focus(); }));
+    el('div', {className: 'row'}, tryIt, button('Show another', () => { skip++; drawDaily(); $('daily').querySelector('summary').focus(); }), status));
+}
+// Only on a tap, ten books at a time, because each batch uses some of the reader's allowance
+async function writeIdeas(missing) {
+  const batch = missing.slice(0, 10), status = $('moresaid');
+  writing = true; drawDaily(); status.textContent = `Writing ideas for ${batch.length} ${batch.length === 1 ? 'book' : 'books'}. This can take up to a minute.`;
+  try {
+    const r = await askClaude('daily', {books: batch.map(b => ({book_id: b.id, title: b.title, author: b.author}))}, 'complex');
+    const good = (Array.isArray(r?.ideas) ? r.ideas : []).filter(i => i && batch.some(b => b.id === i.book_id) && ['idea', 'about', 'try_this'].every(k => typeof i[k] === 'string' && i[k].trim())).map(({book_id, idea, about, try_this}) => ({book_id, idea, about, try_this}));
+    // Mix the books, so two ideas from one book don't come on neighbouring days
+    const first = good.filter((i, n) => good.findIndex(x => x.book_id === i.book_id) === n), items = [...ideas, ...first, ...good.filter(i => !first.includes(i))];
+    const none = batch.filter(b => !good.some(i => i.book_id === b.id));
+    if (await save(() => db.doc('labels/ideas').set({items, skipped: [...skipped, ...none.map(b => b.id)]}), status)) status.textContent = `${good.length} ideas added.` + (none.length ? ` Claude doesn't know ${none.map(b => b.title).join(', ')} well enough.` : '');
+  } catch (e) { status.textContent = problem(e); }
+  writing = false; drawDaily();
 }
 const saveCats = change => db.doc('labels/categories').set({...cats, ...change});
 // Sort newly added books. If it fails, they stay under All and can be sorted by hand.
@@ -180,7 +233,7 @@ async function sortNew(ids) {
   const fresh = books.filter(b => ids.includes(b.id) && !cats[b.id]);
   if (!sample || !catsReady || !fresh.length) return;
   try {
-    const r = await sample.json(`Sort each book into exactly one of these categories: ${JSON.stringify(CATEGORIES)}. Reply with only a JSON object from book_id to category. Leave out a book you don't know.\n\n${JSON.stringify(fresh.map(b => ({book_id: b.id, title: b.title, author: b.author})))}`, {modelTier: 'quick', cache: false});
+    const r = await askClaude('sort', {books: fresh.map(b => ({book_id: b.id, title: b.title, author: b.author}))}, 'quick');
     const good = Object.fromEntries(fresh.filter(b => CATEGORIES.includes(r?.[b.id])).map(b => [b.id, r[b.id]]));
     if (Object.keys(good).length) await saveCats(good);
   } catch {}
@@ -191,7 +244,7 @@ function showSpine(id) {
 }
 
 function openBook(id, editing = false) {
-  const b = books.find(x => x.id === id), panel = $('panel'), ref = db.doc('books/' + id);
+  const b = books.find(x => x.id === id), panel = $('panel'), ref = db?.doc('books/' + id);
   if (!b) { panel.hidden = true; return; }
   const status = el('p', {className: 'soft'}); status.setAttribute('role', 'status');
   const chapters = el('textarea', {id: 'chapters', rows: 5, value: (b.chapters || []).map(c => `${c.n}. ${c.title}`).join('\n')});
@@ -246,6 +299,7 @@ const isNew = (b, suggested) => b && ['title', 'author', 'about', 'why_it_fits',
 async function ask(situation, seen, suggested = []) {
   if (ctl || !situation) return;
   if (!sample) { drawAnswer("This page can't ask Claude here. Open it in the Claude app or on claude.ai."); return; }
+  if (!loaded) { drawAnswer('Your shelf is still opening. Try again in a moment.'); return; }
   const open = books.filter(b => !seen.includes(b.id));
   Object.assign(state, {asked: situation, seen, suggested, result: null}); drawShelf();
   const describe = b => ({book_id: b.id, title: b.title, author: b.author, ...(b.rating && {reader_rating: b.rating}), ...(b.chapters?.length && {chapters: b.chapters.map(c => ({chapter_id: c.n, title: c.title}))})});
@@ -256,7 +310,7 @@ async function ask(situation, seen, suggested = []) {
   drawAnswer('Looking through your shelf. This can take up to a minute.');
   try {
     // cache: false, so the browser keeps no copy and "Try different books" really asks again
-    const r = await sample.json(`${PROMPT}\n\nThe reader's shelf:\n${JSON.stringify(shelf)}\n\nTheir situation:\n${situation}`, {modelTier: 'complex', cache: false, signal: ctl.signal});
+    const r = await askClaude('ask', {shelf, situation}, 'complex', ctl.signal);
     const fresh = p => p && !seen.includes(p.book_id);
     const now = fresh(r?.use_now) && isPick(r.use_now, false) ? r.use_now : null, next = fresh(r?.read_next) && isPick(r.read_next, true) ? r.read_next : null;
     const extra = !now && !next && isNew(r?.new_book, suggested) ? r.new_book : null;
@@ -264,7 +318,7 @@ async function ask(situation, seen, suggested = []) {
     only = ''; drawAnswer(); drawShelf();
     if (now || next) showSpine((now || next).book_id);
   } catch (e) {
-    drawAnswer(e?.code === 'cancelled' ? '' : e?.code === 'rate_limited' ? (e.reason === 'usage_limit' ? "You've reached your Claude usage limit. Try again after it resets." : 'Too many questions at once. Try again in a minute.') : ERRORS[e?.code] || "Claude couldn't answer. Please try again.");
+    drawAnswer(problem(e));
   } finally { ctl = null; $('go').disabled = false; $('stop').hidden = true; }
 }
 
@@ -280,7 +334,6 @@ function drawAnswer(text) {
     (picks.length || r.new_book) && el('div', {className: 'row', style: 'margin-top:24px'}, button(r.new_book ? 'Suggest another book' : 'Try different books', () => ask(state.asked, [...state.seen, ...picks.map(p => p.book_id)], [...state.suggested, ...(r.new_book ? [r.new_book.title] : [])]))),
   ].filter(Boolean));
 }
-const DAY = 864e5;
 function drawPick(p, label, toTry) {
   const b = books.find(x => x.id === p.book_id) || {}, c = (b.chapters || []).find(x => x.n === String(p.chapter_id));
   const id = p.book_id + '-' + hash(p.concept), old = feedback.find(f => f.id === id), status = el('small');
@@ -384,22 +437,36 @@ $('addgo').onclick = async () => {
 
 const use = async name => { try { return await window.claude?.use(name) ?? null; } catch { return null; } };
 let stops = [], timer;
+// A copy of the shelf on this device, so it shows at once even while the connection is slow. The saved shelf stays the real one.
+const COPY = 'bookshelf-copy';
+const keepCopy = () => { if (live && !sample?.ask) try { localStorage.setItem(COPY, JSON.stringify({books, cats, ideas})); } catch {} };
+function showCopy() {
+  try {
+    const c = JSON.parse(localStorage.getItem(COPY));
+    if (loaded || !Array.isArray(c?.books) || !c.books.length) return;
+    books = c.books; cats = c.cats || {}; ideas = c.ideas || []; loaded = true;
+    drawShelf(); drawDaily(); $('mine').hidden = false; $('status').hidden = true;
+    if (state.result) drawAnswer();
+  } catch {}
+}
 function trouble(text) { $('status').hidden = $('retry').hidden = false; $('status').textContent = text; }
 function showBooks(snap) {
   // An empty copy the server hasn't confirmed doesn't mean the shelf is empty
   if (snap.empty && snap.metadata.fromCache) return;
+  live = true;
   books = snap.docs.map(d => ({...d.data(), id: d.id})).filter(b => typeof b.title === 'string').sort((a, b) => (a.order || 0) - (b.order || 0));
-  drawShelf(); drawDaily(); drawFollow(); drawTried(); $('mine').hidden = false; $('ask').hidden = !books.length;
+  drawShelf(); drawDaily(); drawFollow(); drawTried(); $('mine').hidden = false; $('ask').hidden = !books.length && live;
   if (!books.length) $('mine').open = $('add').open = true;
   clearTimeout(timer); $('retry').hidden = true;
   $('status').hidden = !!books.length; $('status').textContent = 'Your shelf is empty. Add some books to start.';
   if (!loaded) { loaded = true; if (state.result) drawAnswer(); }
+  keepCopy();
 }
 async function connect() {
   stops.forEach(stop => stop()); stops = []; clearTimeout(timer);
-  $('retry').hidden = true; $('status').hidden = false; $('status').textContent = 'Opening your shelf…';
-  timer = setTimeout(() => trouble("Your shelf is taking too long to open. Your books are still saved."), 10000);
-  use('sample').then(s => { sample = s; });
+  $('retry').hidden = true; $('status').hidden = loaded; $('status').textContent = 'Opening your shelf…';
+  timer = setTimeout(() => trouble(loaded ? "This is the copy on this device. Changes won't save until your shelf connects." : 'Your shelf is taking too long to open. Your books are still saved.'), 10000);
+  use('sample').then(s => { sample = s; if (loaded) drawDaily(); });
   db = await use('db');
   if (!db) { clearTimeout(timer); trouble("Your shelf couldn't connect. Your books are still saved. Check that you're signed in to the Claude account that owns this page."); return; }
   stops = [
@@ -407,17 +474,19 @@ async function connect() {
     db.collection('labels').onSnapshot(snap => {
       const get = id => snap.docs.find(d => d.id === id)?.data();
       if (!snap.metadata.fromCache) catsReady = true;
-      cats = get('categories') || cats; ideas = get('ideas')?.items || ideas;
-      drawShelf(); drawDaily();
+      cats = get('categories') || cats; ideas = get('ideas')?.items || ideas; skipped = get('ideas')?.skipped || skipped;
+      drawShelf(); drawDaily(); keepCopy();
     }, () => {}),
     db.collection('feedback').onSnapshot(snap => { feedback = snap.docs.map(d => ({...d.data(), id: d.id})); drawFollow(); drawTried(); }, () => {}),
   ];
 }
 $('retry').onclick = connect;
+// Phones cut the connection of a page left in the background: connect again if the shelf never arrived
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !live) connect(); });
 function start(saved) {
   if (saved) { Object.assign(state, saved); $('situation').value = state.situation; $('list').value = state.list; }
   window.claude?.hot?.snapshot(() => ({...state, situation: $('situation').value, list: $('list').value}));
-  connect();
+  showCopy(); connect();
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data);
 }
